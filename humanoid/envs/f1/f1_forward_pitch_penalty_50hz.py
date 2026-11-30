@@ -1,10 +1,9 @@
-"""r28: r27 continuous-decay forward bonus + an independent PURE-STRAIGHT rearward-pitch cost,
-applied AFTER the episode reward zero-clip (so it actually reaches the policy; r22/r23 added
-their penalty before the clip, where it was diluted/clipped away).
+"""r29: r28 recipe (r27 continuous-decay forward bonus + pure-straight rearward-pitch cost
+applied AFTER the episode reward zero-clip) with the ONLY change being the cost scale
+0.5 -> 5.0 (intensity arm; r28 was the 0.5 intensity control at the same parent and updates).
 
-Owner-calibrated first weight (from T444_1750 replay): per-step cost =
-0.5 * dt * max(-pitch_deg - 9, 0) / 9  ->  ~0.00348/step on the 3-10 s steady straight segment,
-comparable to r27's forward reward ~0.00318/step on the same frames.
+Per-step cost = scale * dt * max(-pitch_deg - 9, 0) / 9. At scale 5.0 on the r28 straight
+replay (mean -13.73 deg) this is ~0.05253/step, ~10x r28; record the actual cost from training.
 """
 import math
 
@@ -18,13 +17,13 @@ class F1ForwardPitchPenalty50HzCfg(F1ForwardPitchDecay50HzCfg):
     class env(F1ForwardPitchDecay50HzCfg.env):
         reward_semantics = (
             'stage1_sagittal_and_lateral_target_with_late_swing_direction_'
-            'and_forward_pitch_decay_and_straight_rearward_cost_v1')
+            'and_forward_pitch_decay_and_straight_rearward_cost_scale5_v2')
 
     class rewards(F1ForwardPitchDecay50HzCfg.rewards):
         # Pure-straight rearward pitch cost: 0 at <= band, grows linearly past it,
         # independent of speed. Subtracted from the (already zero-clipped) reward in step().
         rearward_pitch_band_deg = 9.0
-        rearward_pitch_cost_scale = 0.5
+        rearward_pitch_cost_scale = 5.0
 
 
 class F1ForwardPitchPenalty50HzEnv(F1ForwardPitchDecay50HzEnv):
@@ -44,20 +43,20 @@ class F1ForwardPitchPenalty50HzEnv(F1ForwardPitchDecay50HzEnv):
         cost = self._rearward_pitch_cost()
         # Apply AFTER the base reward zero-clip so the cost truly reaches the policy.
         rewards = rewards - cost
-        # diagnostic: average cost on pure-straight steps (r28 counter)
-        if not hasattr(self, '_r28_calls'):
-            self._r28_calls = 0
-            self._r28_cost_sum = 0.0
-            self._r28_pure_steps = 0
-        self._r28_calls += 1
+        # diagnostic: average cost on pure-straight steps (r29 counter)
+        if not hasattr(self, '_r29_calls'):
+            self._r29_calls = 0
+            self._r29_cost_sum = 0.0
+            self._r29_pure_steps = 0
+        self._r29_calls += 1
         threshold = self.cfg.commands.stand_com_threshold
         pure = ((self.commands[:, 0] > threshold)
                 & (self.commands[:, 1].abs() <= threshold)
                 & (self.commands[:, 2].abs() <= threshold))
-        self._r28_pure_steps += int(pure.sum())
-        self._r28_cost_sum += float(cost[pure].sum())
-        if self._r28_calls % 2000 == 0 and self._r28_pure_steps > 0:
-            print('[R28LOG] calls=%d pure_straight_steps=%d avg_rearward_cost_on_pure=%.6f' % (
-                self._r28_calls, self._r28_pure_steps,
-                self._r28_cost_sum / self._r28_pure_steps), flush=True)
+        self._r29_pure_steps += int(pure.sum())
+        self._r29_cost_sum += float(cost[pure].sum())
+        if self._r29_calls % 2000 == 0 and self._r29_pure_steps > 0:
+            print('[R29LOG] calls=%d pure_straight_steps=%d avg_rearward_cost_on_pure=%.6f' % (
+                self._r29_calls, self._r29_pure_steps,
+                self._r29_cost_sum / self._r29_pure_steps), flush=True)
         return obs, privileged, rewards, dones, infos

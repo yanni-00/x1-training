@@ -1,6 +1,7 @@
-"""r28: continue F1 50 Hz stage one from r25 model_1500 with r27's continuous-decay forward
+"""r29: continue F1 50 Hz stage one from r25 model_1500 with r27's continuous-decay forward
 bonus PLUS a pure-straight rearward-pitch cost applied after the reward zero-clip.
-Accept at 1750 (1500->1750, 250 updates) vs T444_1750."""
+Intensity arm: the ONLY change vs r28 is rearward_pitch_cost_scale 0.5 -> 5.0.
+Accept at 1750 (1500->1750, 250 updates) vs r28 T608_1750 (0.5) and T444_1750."""
 
 import argparse
 from contextlib import ExitStack
@@ -102,8 +103,8 @@ def train(log_root, parent, metadata):
         raise ValueError('Effective lateral_swing_direction coefficient differs from 60*dt')
     if abs(float(cfg.rewards.scales.forward_pitch_bonus) - 1.0) > 1e-9:
         raise ValueError('forward_pitch_bonus scale differs from the registered 1.0')
-    if abs(float(cfg.rewards.rearward_pitch_cost_scale) - 0.5) > 1e-9:
-        raise ValueError('rearward_pitch_cost_scale differs from the registered 0.5')
+    if abs(float(cfg.rewards.rearward_pitch_cost_scale) - 5.0) > 1e-9:
+        raise ValueError('rearward_pitch_cost_scale differs from the registered 5.0')
 
     runner, train_cfg, _ = task_registry.make_alg_runner(
         env=env, name=args.task, args=args, log_root=log_root)
