@@ -1,19 +1,23 @@
 """Q3 acceptance replay for a stage-2 (A/B) checkpoint; never learns.
 
 Same protocol files as the r14 Q3 acceptance (r14's main-protocol, diag-4case and
-transitions JSONs with the A/B checkpoint fields updated):
+transitions JSONs with the A/B checkpoint fields updated). Pass all three files
+in one run so the six registered gates can be evaluated over the full nine-case
+list; a missing case marks its gate ``incomplete`` rather than passing 0/0.
 
   * --lag-mode play (default): both pure delays OFF, identified dynamics and the
     7 ms ankle torque low-pass kept (exactly the r14 Q3 play configuration).
-  * --lag-mode train: replay under the training delay distribution (action
-    5-40 ms, joint feedback 0-40 ms), reported as a separate output.
+  * --lag-mode train: both pure delays ON and sampled per episode from the
+    training ranges; the sampled steps are recorded per case. Separate output.
 
-Artifacts per case: <case>_joints.csv (100 Hz feedback plus the ankle target
-trace: raw target, limited PD target, measured joint angle, map boundary radius
-and support flags), <case>.mp4 (unless --no-video) and replay_cases.json.
-metrics.json carries the registered Q3 gates and the ankle workspace block:
-PD-target compliance rate, raw-target support rate, margin-triggered projection
-rate, projection magnitude and feedback margin per side.
+Artifacts per case: <case>_joints.csv (100 Hz feedback, foot height, touchdown/
+liftoff events, and the ankle target trace: raw target, limited PD target,
+measured joint angle, true map boundary and support flags), <case>.mp4 (unless
+--no-video) and replay_cases.json. metrics.json carries the six registered Q3
+gates plus the ankle workspace block: PD-target compliance rate, raw-target
+support rate, margin-triggered projection rate, projection magnitude and
+feedback margin per side (margin measured against the true workspace boundary,
+not the 0.07 rad limiter band).
 """
 import argparse
 import csv
@@ -56,7 +60,9 @@ def mean(values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--checkpoint', required=True)
-    parser.add_argument('--protocol', required=True)
+    parser.add_argument('--protocol', required=True, nargs='+',
+                        help='one or more r14 Q3 protocol files; cases are merged so the '
+                             'full registered gate set can be evaluated in one run')
     parser.add_argument('--output', required=True)
     parser.add_argument('--group', default=None, choices=('A', 'B'),
                         help='defaults to the checkpoint sidecar stage2_group')
@@ -68,18 +74,48 @@ def main():
 
     training_root = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(training_root))
-    protocol = json.loads(Path(options.protocol).read_text(encoding='utf-8'))
-    if protocol.get('policy_hz') != 100:
-        raise ValueError('Q3 protocols are bound to the 100 Hz policy period')
-    if protocol.get('policy_class', 'ActorCriticF1Equivariant') != 'ActorCriticF1Equivariant':
-        raise ValueError('Q3 protocols require the mirror-equivariant actor')
+    protocols = [json.loads(Path(path).read_text(encoding='utf-8'))
+                 for path in options.protocol]
+    for item in protocols:
+        if item.get('policy_hz') != 100:
+            raise ValueError('Q3 protocols are bound to the 100 Hz policy period')
+        if item.get('policy_class', 'ActorCriticF1Equivariant') != 'ActorCriticF1Equivariant':
+            raise ValueError('Q3 protocols require the mirror-equivariant actor')
+        if 'checkpoint_sha256' not in item:
+            raise ValueError('Every Q3 protocol must bind a checkpoint SHA')
     checkpoint_path = Path(options.checkpoint).resolve(strict=True)
-    if sha(checkpoint_path) != protocol.get('checkpoint_sha256'):
-        raise ValueError('Replay checkpoint SHA differs from the protocol binding')
-    if 'checkpoint_iteration' in protocol:
-        iteration = int(protocol['checkpoint_iteration'])
-    else:
-        iteration = None
+    expected_sha = sha(checkpoint_path)
+    if any(item['checkpoint_sha256'] != expected_sha for item in protocols):
+        raise ValueError('Replay checkpoint SHA differs from a protocol binding')
+    iterations = {int(item['checkpoint_iteration']) for item in protocols
+                  if 'checkpoint_iteration' in item}
+    if len(iterations) > 1:
+        raise ValueError('Protocols disagree on the checkpoint iteration')
+    iteration = iterations.pop() if iterations else None
+
+    # Merge cases from all protocol files; the gate set below needs the full
+    # r14 case list (main + diag + transitions) in one replay run.
+    protocol = dict(protocols[0])
+    cases = []
+    seen = {}
+    for source in protocols:
+        for case in source['cases']:
+            if case['name'] in seen:
+                if case != seen[case['name']]:
+                    raise ValueError('Conflicting duplicate case: ' + case['name'])
+                continue
+            merged = dict(case)
+            merged.setdefault('_contact_threshold_n', source.get('contact_threshold_n', 5.0))
+            merged.setdefault('_touchdown_threshold_n', source.get('touchdown_threshold_n', 40.0))
+            merged.setdefault('_liftoff_threshold_n',
+                              source.get('liftoff_threshold_n', source.get('contact_threshold_n', 5.0)))
+            seen[merged['name']] = merged
+            cases.append(merged)
+    if not cases:
+        raise ValueError('The merged protocol contains no cases')
+    protocol['cases'] = cases
+    protocol['protocol_paths'] = [str(Path(path).resolve()) for path in options.protocol]
+    protocol['protocol_sha256'] = [sha(path) for path in options.protocol]
 
     import isaacgym  # noqa: F401 -- must precede torch
     import numpy as np
@@ -180,17 +216,23 @@ def main():
     # nominal values) and the 7 ms ankle LPF, every other randomization off.
     dr = env.cfg.domain_rand
     keep_nominal = {'randomize_coulomb_friction', 'randomize_joint_armature'}
-    if options.lag_mode == 'play':
-        dr.add_lag = False
-        dr.add_dof_lag = False
     for key in dir(dr):
         if key.startswith('randomize_') and isinstance(getattr(dr, key), bool):
             if key in keep_nominal:
                 continue
-            if options.lag_mode == 'train' and (key.startswith('randomize_lag')
-                                                or key.startswith('randomize_dof_lag')):
-                continue
             setattr(dr, key, False)
+    if options.lag_mode == 'play':
+        dr.add_lag = False
+        dr.add_dof_lag = False
+    else:
+        # Training delay distribution: both pure delays on, sampled per episode
+        # from the identified ranges (never pinned to the range upper bound).
+        dr.add_lag = True
+        dr.add_dof_lag = True
+        dr.randomize_lag_timesteps = True
+        dr.randomize_dof_lag_timesteps = True
+        dr.randomize_lag_timesteps_perstep = False
+        dr.randomize_dof_lag_timesteps_perstep = False
     dr.randomize_joint_armature_each_joint = True
     if not np.isclose(env.dt, 1 / protocol['policy_hz'], rtol=1e-7, atol=0):
         raise ValueError('Effective replay policy period mismatch: ' + repr(env.dt))
@@ -205,14 +247,17 @@ def main():
     binding = {
         'task': TASK, 'stage2_group': group, 'lag_mode': options.lag_mode,
         'checkpoint': str(path), 'checkpoint_sha256': sha(path),
-        'iteration': int(saved['iter']), 'protocol': str(Path(options.protocol).resolve()),
-        'protocol_sha256': sha(options.protocol), 'seed': protocol.get('seed'),
+        'iteration': int(saved['iter']),
+        'protocols': protocol['protocol_paths'],
+        'protocol_sha256': protocol['protocol_sha256'], 'seed': protocol.get('seed'),
         'dt': env.dt, 'dof_names': env.dof_names,
         'ankle_limit': metadata.get('ankle_limit'),
         'delivery_tau_s': dr.delivery_tau_d if getattr(dr, 'enable_delivery', False) else None,
         'delays': {'add_lag': bool(dr.add_lag), 'add_dof_lag': bool(dr.add_dof_lag),
                    'action_range': getattr(dr, 'lag_timesteps_range', None),
-                   'feedback_range': getattr(dr, 'dof_lag_timesteps_range', None)},
+                   'feedback_range': getattr(dr, 'dof_lag_timesteps_range', None),
+                   'per_episode_random': bool(getattr(dr, 'randomize_lag_timesteps', False)
+                                              and getattr(dr, 'randomize_dof_lag_timesteps', False))},
         'environment': {'python': sys.version, 'torch': torch.__version__,
                         'cuda': torch.version.cuda, 'gpu': torch.cuda.get_device_name(0)},
     }
@@ -239,6 +284,11 @@ def main():
             cfg.commands.heading_command = env.command_mode == 'heading'
             env.active_segment = case['segments'][0]
             obs, _ = env.reset()
+            # Training delay distribution: record the actual per-episode sample
+            # (never assume the range bound).
+            sampled_delays = {
+                'action_lag_steps': float(env.lag_timestep[0]) if dr.add_lag else None,
+                'feedback_lag_steps': float(env.dof_lag_timestep[0]) if dr.add_dof_lag else None}
             if case.get('gait_start') is not None:
                 env.gait_start[0] = float(case['gait_start'])
                 env.phase_length_buf[0] = 0
@@ -247,7 +297,11 @@ def main():
             env.recording = True
             duration = sum(s['duration_s'] for s in case['segments'])
             windows = segment_windows(case)
+            contact_threshold = float(case.get('_contact_threshold_n', 5.0))
+            touchdown_threshold = float(case.get('_touchdown_threshold_n', 40.0))
+            liftoff_threshold = float(case.get('_liftoff_threshold_n', contact_threshold))
             rows = []
+            prev_forces = None
             video = None
             video_frames = 0
             camera = protocol.get('camera', {})
@@ -292,7 +346,21 @@ def main():
                     torques = env.torques[0].detach().cpu().numpy()
                     rpy = env.base_euler_xyz[0].detach().cpu().numpy() * radians_to_degrees
                     forces = env.contact_forces[0, env.feet_indices, 2].detach().cpu().numpy()
-                    contact = forces > protocol.get('contact_threshold_n', 5.0)
+                    contact = forces > contact_threshold
+                    if prev_forces is None:
+                        touchdown = (0, 0)
+                        liftoff = (0, 0)
+                    else:
+                        touchdown = tuple(int(forces[i] >= touchdown_threshold
+                                              and prev_forces[i] < touchdown_threshold)
+                                          for i in (0, 1))
+                        liftoff = tuple(int(forces[i] <= liftoff_threshold
+                                            and prev_forces[i] > liftoff_threshold)
+                                        for i in (0, 1))
+                    prev_forces = forces
+                    foot_z = env.rigid_state[0, env.feet_indices, 2].detach().cpu().numpy()
+                    foot_x = env.rigid_state[0, env.feet_indices, 0].detach().cpu().numpy()
+                    foot_y = env.rigid_state[0, env.feet_indices, 1].detach().cpu().numpy()
                     state = ('double_support' if contact.all() else 'left_support' if contact[0]
                              else 'right_support' if contact[1] else 'flight')
                     row = {
@@ -310,6 +378,11 @@ def main():
                         'base_roll': float(rpy[0]), 'base_pitch': float(rpy[1]),
                         'base_yaw': float(rpy[2]), 'foot_fz_l': float(forces[0]),
                         'foot_fz_r': float(forces[1]), 'gait_state': state,
+                        'foot_z_l': float(foot_z[0]), 'foot_z_r': float(foot_z[1]),
+                        'foot_x_l': float(foot_x[0]), 'foot_y_l': float(foot_y[0]),
+                        'foot_x_r': float(foot_x[1]), 'foot_y_r': float(foot_y[1]),
+                        'touchdown_l': touchdown[0], 'touchdown_r': touchdown[1],
+                        'liftoff_l': liftoff[0], 'liftoff_r': liftoff[1],
                         'terminated': int(env.terminal_event is not None)}
                     for index, name in enumerate(names):
                         row[name + '_des'] = float(qd[index] * radians_to_degrees)
@@ -375,7 +448,20 @@ def main():
                 'case': case['name'], 'planned_duration_s': duration,
                 'samples': len(rows), 'observed_duration_s': rows[-1]['time_s'],
                 'termination': env.terminal_event, 'command_mode': env.command_mode,
-                'gait_start': case.get('gait_start'),
+                'gait_start': case.get('gait_start'), 'sampled_delays': sampled_delays,
+                'touchdowns': {'left': sum(r['touchdown_l'] for r in rows),
+                               'right': sum(r['touchdown_r'] for r in rows)},
+                'liftoffs': {'left': sum(r['liftoff_l'] for r in rows),
+                             'right': sum(r['liftoff_r'] for r in rows)},
+                'foot_height_m': {
+                    side: {
+                        'max': max(r['foot_z_' + side] for r in rows),
+                        'swing_peak': (max(r['foot_z_' + side] for r in rows
+                                           if r['foot_fz_' + side] <= liftoff_threshold)
+                                       if any(r['foot_fz_' + side] <= liftoff_threshold
+                                              for r in rows) else None),
+                    }
+                    for side in ('l', 'r')},
                 'csv': csv_path.name, 'csv_sha256': sha(csv_path),
                 'video': None if options.no_video else video_path.name,
                 'video_frames': video_frames,
@@ -396,12 +482,19 @@ def main():
     print('[replay] metrics -> ' + str(output / 'metrics.json'), flush=True)
 
 
+REGISTERED_CASES = ('walk_lateral_turn_stop_25s', 'stand_zero',
+                    'cold_left_p0', 'cold_left_p05', 'cold_right_p0', 'cold_right_p05',
+                    'forward_then_stop', 'turn_then_stop', 'lateral_then_stop')
+
+
 def case_metrics(protocol, summaries, rows):
-    """Registered r14 Q3 gates, evaluated identically for the A/B checkpoints."""
-    gates = [{'gate': 'all cases complete with no native termination',
-              'value': '%d/%d' % (sum(1 for s in summaries if s['termination'] is None),
-                                  len(summaries)),
-              'result': 'pass' if all(s['termination'] is None for s in summaries) else 'fail'}]
+    """The six registered r14 Q3 gates, aggregated over the full case list.
+
+    Gates mirror exp-20261130-001/results.json; the turn->stop gate uses the
+    dedicated ``turn_then_stop`` case (not the main protocol's stop segment).
+    Any required case missing from this run marks the gate ``incomplete`` instead
+    of silently counting a 0/0 pass; a full pass needs all nine cases.
+    """
     by_case = {s['case']: s for s in summaries}
     keyed = {}
     for row in rows:
@@ -411,59 +504,88 @@ def case_metrics(protocol, summaries, rows):
         return keyed.get(name, [])
 
     def label_mean(name, label, field):
-        values = [r[field] for r in case_rows(name) if r['stage_label'] == label]
-        return mean(values)
+        return mean([r[field] for r in case_rows(name) if r['stage_label'] == label])
 
     def stop_tail(name, seconds=2.0):
-        rows_case = case_rows(name)
-        stop_rows = [r for r in rows_case if r['raw_cmd_x'] == 0 and r['raw_cmd_y'] == 0
-                     and r['raw_cmd_yaw'] == 0]
+        stop_rows = [r for r in case_rows(name) if r['raw_cmd_x'] == 0
+                     and r['raw_cmd_y'] == 0 and r['raw_cmd_yaw'] == 0]
         if not stop_rows:
             return float('nan')
         end = stop_rows[-1]['time_s']
-        values = [abs(r['base_vel_x']) for r in stop_rows if r['time_s'] >= end - seconds]
-        return mean(values)
+        return mean([abs(r['base_vel_x']) for r in stop_rows
+                     if r['time_s'] >= end - seconds])
+
+    def gate(name, result, value):
+        return {'gate': name, 'value': value, 'result': result}
+
+    def numeric_gate(name, value, check):
+        if value is None or not isinstance(value, float) or value != value:
+            return gate(name, 'incomplete', value)
+        return gate(name, 'pass' if check(value) else 'fail', value)
+
+    missing_all = [name for name in REGISTERED_CASES if name not in by_case]
+    terminated = [s['case'] for s in summaries if s['termination'] is not None]
+    if missing_all:
+        completion = gate('9 cases complete with no native termination',
+                          'incomplete', 'missing: ' + ', '.join(missing_all))
+    elif terminated:
+        completion = gate('9 cases complete with no native termination', 'fail',
+                          'terminated: ' + ', '.join(terminated))
+    else:
+        completion = gate('9 cases complete with no native termination', 'pass', '9/9')
+    gates = [completion]
 
     main = 'walk_lateral_turn_stop_25s'
-    if main in by_case:
-        forward_vx = label_mean(main, 'Forward', 'base_vel_x')
-        lateral_vy = label_mean(main, 'Strafe left', 'base_vel_y')
-        turn_wz = label_mean(main, 'Turn left', 'base_vel_yaw')
-        stop_abs = stop_tail(main)
-        gates.extend([
-            {'gate': 'forward mean vx >= 0.22 m/s', 'value': forward_vx,
-             'result': 'pass' if forward_vx >= 0.22 else 'fail'},
-            {'gate': 'lateral mean vy >= 0.24 m/s', 'value': lateral_vy,
-             'result': 'pass' if lateral_vy >= 0.24 else 'fail'},
-            {'gate': 'turn->stop mean |vx| <= 0.05 m/s', 'value': stop_abs,
-             'result': 'pass' if abs(stop_abs) <= 0.05 else 'fail'},
-        ])
-        metrics_extra = {'main_turn_mean_wz': turn_wz}
-    else:
-        metrics_extra = {}
+    forward_vx = label_mean(main, 'Forward', 'base_vel_x') if main in by_case else None
+    lateral_vy = label_mean(main, 'Strafe left', 'base_vel_y') if main in by_case else None
+    gates.append(numeric_gate('guard forward mean vx >= 0.22 m/s', forward_vx,
+                              lambda value: value >= 0.22))
+    gates.append(numeric_gate('25 s lateral mean body vy >= 0.24 m/s', lateral_vy,
+                              lambda value: value >= 0.24))
 
     cold = []
-    for name in ('cold_left_p0', 'cold_left_p05', 'cold_right_p0', 'cold_right_p05'):
-        if name not in by_case:
-            continue
-        rows_case = case_rows(name)
-        along = mean([(1 if r['raw_cmd_y'] > 0 else -1) * r['base_vel_y'] for r in rows_case])
-        drift = mean([r['base_vel_x'] for r in rows_case])
-        cold.append({'case': name, 'along_vy': along, 'vx_drift': drift})
-        gates.append({'gate': '%s along-command vy >= 0.24 m/s' % name,
-                      'value': along, 'result': 'pass' if along >= 0.24 else 'fail'})
+    for label, names in (('cold_left', ('cold_left_p0', 'cold_left_p05')),
+                         ('cold_right', ('cold_right_p0', 'cold_right_p05'))):
+        values = {}
+        for name in names:
+            if name not in by_case:
+                continue
+            along = mean([(1 if r['raw_cmd_y'] > 0 else -1) * r['base_vel_y']
+                          for r in case_rows(name)])
+            drift = mean([r['base_vel_x'] for r in case_rows(name)])
+            cold.append({'case': name, 'along_vy': along, 'vx_drift': drift})
+            values[name] = along
+        if any(name not in by_case for name in names):
+            result, value = 'incomplete', 'missing: ' + ', '.join(
+                name for name in names if name not in by_case)
+        else:
+            value = ' / '.join('%.4f' % values[name] for name in names)
+            result = 'pass' if all(values[name] >= 0.24 for name in names) else 'fail'
+        label_text = ('cold_left p0/p05 mean body vy >= 0.24' if label == 'cold_left'
+                      else 'cold_right p0/p05 along-command vy >= 0.24')
+        gates.append(gate(label_text, result, value))
+
+    turn_stop = stop_tail('turn_then_stop') if 'turn_then_stop' in by_case else None
+    gates.append(numeric_gate('guard turn->stop mean|vx| <= 0.05', turn_stop,
+                              lambda value: abs(value) <= 0.05))
 
     transitions = {}
     for name in ('forward_then_stop', 'turn_then_stop', 'lateral_then_stop'):
-        if name not in by_case:
-            continue
-        stop_abs = stop_tail(name)
-        transitions[name] = {'stop_abs_vx': stop_abs}
-        gates.append({'gate': '%s stop mean |vx| <= 0.05 m/s' % name,
-                      'value': stop_abs,
-                      'result': 'pass' if abs(stop_abs) <= 0.05 else 'fail'})
+        if name in by_case:
+            transitions[name] = {'stop_abs_vx': stop_tail(name)}
+    stand = {}
+    if 'stand_zero' in by_case:
+        stand = {'mean_abs_vx': mean([abs(r['base_vel_x']) for r in case_rows('stand_zero')]),
+                 'mean_abs_vy': mean([abs(r['base_vel_y']) for r in case_rows('stand_zero')]),
+                 'mean_abs_wz': mean([abs(r['base_vel_yaw']) for r in case_rows('stand_zero')])}
 
-    return {'gates': gates, 'cold': cold,
+    results = [item['result'] for item in gates]
+    verdict = ('pass' if all(result == 'pass' for result in results)
+               else 'incomplete' if 'incomplete' in results else 'fail')
+    metrics_extra = {'main_turn_mean_wz': label_mean(main, 'Turn left', 'base_vel_yaw')
+                     if main in by_case else None,
+                     'stand_zero': stand}
+    return {'gates': gates, 'verdict': verdict, 'cold': cold,
             'transitions': transitions, 'cases': summaries, **metrics_extra}
 
 
@@ -474,7 +596,6 @@ def ankle_metrics(rows, workspace):
     workspace module the training environment uses; the logged GPU flags are
     cross-checked and any disagreement is reported (should stay zero).
     """
-    import numpy as np
     import torch
     traced = [r for r in rows if r.get('ankle_pd_left_pitch') is not None]
     if not traced:
@@ -485,7 +606,9 @@ def ankle_metrics(rows, workspace):
             [[r['ankle_%s_%s_pitch' % (field, side)], r['ankle_%s_%s_roll' % (field, side)]]
              for r in traced], dtype=torch.float64)
 
-    result = {'samples': len(traced), 'projection_tolerance_rad': PROJECTION_TOL}
+    result = {'samples': len(traced), 'projection_tolerance_rad': PROJECTION_TOL,
+              'margin_definition': 'true workspace boundary along the ray from neutral '
+                                   '(independent of the configured limiter margin)'}
     for side in ('left', 'right'):
         raw = tensor(side, 'raw')
         pd = tensor(side, 'pd')
@@ -494,10 +617,12 @@ def ankle_metrics(rows, workspace):
         projected = projection > PROJECTION_TOL
         supports_raw = workspace.supports(raw, side)
         supports_pd = workspace.supports(pd, side)
-        _, pd_info = workspace.limit_with_info(pd, side)
-        _, actual_info = workspace.limit_with_info(actual, side)
-        pd_margin = pd_info['boundary_radius'] - torch.hypot(pd[:, 0], pd[:, 1])
-        actual_margin = actual_info['boundary_radius'] - torch.hypot(actual[:, 0], actual[:, 1])
+        # True workspace boundary along each ray (independent of the 0.07 rad
+        # limiter margin), so interior margins are not clipped at the margin.
+        pd_boundary = workspace.boundary_radius(pd, side)
+        actual_boundary = workspace.boundary_radius(actual, side)
+        pd_margin = pd_boundary - torch.hypot(pd[:, 0], pd[:, 1])
+        actual_margin = actual_boundary - torch.hypot(actual[:, 0], actual[:, 1])
         logged_support_mismatch = sum(
             1 for row, flag in zip(traced, supports_pd.tolist())
             if bool(row['supports_pd_%s' % side]) != bool(flag))

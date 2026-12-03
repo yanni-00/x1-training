@@ -173,6 +173,19 @@ def test_ik_matches_numpy_port():
             motor_torch.cpu().numpy()[valid] - motor_numpy[valid]).max()
 
 
+def test_true_boundary_not_clipped_by_margin():
+    workspace = _workspace()
+    q = torch.tensor([[0.2, 0.0], [0.0, 0.2], [-0.2, 0.05]], dtype=torch.float64)
+    for side in SIDES:
+        boundary = workspace.boundary_radius(q, side)
+        radius = torch.hypot(q[:, 0], q[:, 1])
+        assert bool((boundary > radius + MARGIN).all()), side
+        # Interior supported targets therefore report a margin above the 0.07 rad
+        # limiter band instead of a clipped floor.
+        assert bool(((boundary - radius) > MARGIN).all()), side
+        assert bool(workspace.supports(q, side).all()), side
+
+
 def test_evaluation_trace_format():
     workspace = _workspace()
     q = torch.tensor([[0.6, 0.2], [-0.6, -0.2]], dtype=torch.float64)

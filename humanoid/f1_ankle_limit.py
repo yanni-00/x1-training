@@ -228,6 +228,37 @@ class AnkleWorkspace:
         limited, _ = self.limit_with_info(q, side)
         return limited
 
+    def boundary_radius(self, q, side, upper=1.5, iterations=16):
+        """True workspace boundary along the ray from neutral through q.
+
+        Independent of the joint box and of the configured margin (unlike
+        ``limit_with_info()['boundary_radius']``, whose search end is capped at
+        ``min(box, radius+margin)`` and therefore clips interior margins). Used
+        for the feedback-margin evidence in replay.
+        """
+        q = q.to(dtype=self.dtype)
+        finite = torch.isfinite(q).all(dim=-1)
+        safe = torch.where(finite.unsqueeze(-1), q, torch.zeros_like(q))
+        radius = torch.hypot(safe[:, 0], safe[:, 1])
+        zero = radius == 0
+        direction = safe / torch.where(zero, torch.ones_like(radius), radius).unsqueeze(-1)
+
+        def at_radius(r):
+            return torch.stack((r * direction[:, 0], r * direction[:, 1]), dim=-1)
+
+        low = torch.zeros_like(radius)
+        high = torch.full_like(radius, float(upper))
+        high_supported = self.supports(at_radius(high), side)
+        # Finite workspace expected; if the cap itself is supported the boundary
+        # is reported at the cap (callers see margin >= upper/2 only as a floor).
+        for _ in range(int(iterations)):
+            mid = (low + high) * 0.5
+            supported = self.supports(at_radius(mid), side) & ~high_supported
+            low = torch.where(supported, mid, low)
+            high = torch.where(supported, high, mid)
+        boundary = torch.where(high_supported, torch.full_like(radius, float(upper)), low)
+        return torch.where(finite & ~zero, boundary, torch.zeros_like(boundary))
+
     def limit_pair(self, q_left, q_right):
         """Limit both ankles; returns ((N, 2) left, (N, 2) right)."""
         return self.limit(q_left, 'left'), self.limit(q_right, 'right')

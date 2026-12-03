@@ -148,16 +148,22 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
                     and len(self.ankle_log) < self.max_episode_length):
                 self._ankle_trace_epoch = epoch
                 actual = self.dof_pos[0, ids].to(torch.float64)[None, :]
-                _, actual_left = self.ankle_map.limit_with_info(actual[:, 0:2], 'left')
-                _, actual_right = self.ankle_map.limit_with_info(actual[:, 2:4], 'right')
                 entry = [float(self.episode_length_buf[0]) * self.dt]
                 entry.extend(raw_ankle[0].tolist())
                 entry.extend(limited_ankle[0].tolist())
                 entry.extend(actual[0].tolist())
-                entry.extend((float(info_left['boundary_radius'][0]),
-                              float(info_right['boundary_radius'][0]),
-                              float(actual_left['boundary_radius'][0]),
-                              float(actual_right['boundary_radius'][0])))
+                boundary_limited_left = self.ankle_map.boundary_radius(
+                    limited_left[0:1], 'left')
+                boundary_limited_right = self.ankle_map.boundary_radius(
+                    limited_right[0:1], 'right')
+                boundary_actual_left = self.ankle_map.boundary_radius(
+                    actual[0:1, 0:2], 'left')
+                boundary_actual_right = self.ankle_map.boundary_radius(
+                    actual[0:1, 2:4], 'right')
+                entry.extend((float(boundary_limited_left[0]),
+                              float(boundary_limited_right[0]),
+                              float(boundary_actual_left[0]),
+                              float(boundary_actual_right[0])))
                 entry.extend((int(bool(info_left['supports_raw'][0])),
                               int(bool(info_right['supports_raw'][0])),
                               int(bool(info_left['supports_limited'][0])),
@@ -226,7 +232,12 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
             self.extras['episode'].update(ankle_episode)
 
     def dump_ankle_log(self, path):
-        """Write the evaluation ankle-target trace (env 0) as CSV."""
+        """Write the evaluation ankle-target trace (env 0) as CSV.
+
+        ``boundary_*`` columns are the TRUE workspace boundary along each ray
+        from neutral (``AnkleWorkspace.boundary_radius``), independent of the
+        configured limiter margin.
+        """
         import csv
         with open(path, 'w', newline='', encoding='utf-8') as stream:
             writer = csv.writer(stream)
