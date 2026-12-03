@@ -105,23 +105,29 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         self.ankle_stat_projection = torch.zeros(shape, dtype=torch.float64, device=self.device)
         self.ankle_stat_projection_max = torch.zeros(shape, dtype=torch.float64, device=self.device)
         self.ankle_projection = torch.zeros(self.num_envs, dtype=torch.float, device=self.device)
-        self._ankle_epoch = -1
-        self._ankle_trace_epoch = -1
+        self._ankle_cache_epoch = -1
+        self._ankle_cache_out = None
         self.ankle_log = []
 
-    def _ankle_pd_target_constrain(self, pd_targets):
-        """Clamp the FINAL PD target after the action delay (deployment order).
+    def _ankle_scaled_action_constrain(self, actions_scaled):
+        """Clamp the final ankle target before it enters the action delay line.
 
-        ``LeggedRobot._compute_torques`` builds ``lagged_action*scale + default + offset``
-        and hands it here on every physics step; the returned ankles replace exactly
-        that target, so the PD always sees a compliant (or explicitly zeroed) angle.
-        Statistics and the penalty use the same post-delay target.
+        ``Limit`` is a static per-target map, so clamping the target and delaying
+        it commutes with clamping the delayed target: the PD receives exactly the
+        clamped deployment target. ``reset_idx`` refills the freshly zeroed lag
+        buffer with the clamped neutral target, so the reset window cannot bypass
+        the projection either. The limiter runs once per policy step (epoch cache):
+        ``actions_scaled`` repeats for every physics substep of a decimation.
         """
         if self.ankle_map is None:
-            return pd_targets
+            return actions_scaled
+        epoch = int(self.common_step_counter)
+        if self._ankle_cache_epoch == epoch and self._ankle_cache_out is not None:
+            return self._ankle_cache_out
         with torch.no_grad():
             ids = self.ankle_joint_ids
-            raw_ankle = pd_targets[:, ids].to(torch.float64)
+            raw_target = actions_scaled + self.default_dof_pos + self.motor_offsets
+            raw_ankle = raw_target[:, ids].to(torch.float64)
             limited_left, info_left = self.ankle_map.limit_with_info(raw_ankle[:, 0:2], 'left')
             limited_right, info_right = self.ankle_map.limit_with_info(raw_ankle[:, 2:4], 'right')
             limited_ankle = torch.cat((limited_left, limited_right), dim=1)
@@ -133,20 +139,11 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
                                        ~info_right['supports_raw']), dim=1)
             margin_projected = projected & ~unsupported
             self._record_ankle_stats(projected, unsupported, margin_projected, distance)
-
-            # Linear penalty uses the worst projection inside the current policy step.
-            epoch = int(self.common_step_counter)
-            if self._ankle_epoch != epoch:
-                self._ankle_epoch = epoch
-                self.ankle_projection.zero_()
-            self.ankle_projection = torch.maximum(
-                self.ankle_projection, distance.sum(dim=1).to(torch.float))
+            self.ankle_projection = distance.sum(dim=1).to(torch.float)
 
             if (self.cfg.env.execution_mode == 'evaluation'
                     and getattr(self.cfg.env, 'ankle_limit_log_in_evaluation', False)
-                    and self._ankle_trace_epoch != epoch
                     and len(self.ankle_log) < self.max_episode_length):
-                self._ankle_trace_epoch = epoch
                 actual = self.dof_pos[0, ids].to(torch.float64)[None, :]
                 entry = [float(self.episode_length_buf[0]) * self.dt]
                 entry.extend(raw_ankle[0].tolist())
@@ -170,8 +167,13 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
                               int(bool(info_right['supports_limited'][0]))))
                 self.ankle_log.append(entry)
 
-            out = pd_targets.clone()
-            out[:, ids] = limited_ankle.to(pd_targets.dtype)
+            deviation = (limited_ankle
+                         - self.default_dof_pos[:, ids].to(torch.float64)
+                         - self.motor_offsets[:, ids].to(torch.float64))
+            out = actions_scaled.clone()
+            out[:, ids] = deviation.to(actions_scaled.dtype)
+        self._ankle_cache_epoch = epoch
+        self._ankle_cache_out = out
         return out
 
     def _record_ankle_stats(self, projected, unsupported, margin_projected, distance):
@@ -226,8 +228,24 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         self.ankle_stat_projection[env_ids] = 0.0
         self.ankle_stat_projection_max[env_ids] = 0.0
         self.ankle_projection[env_ids] = 0.0
-        self._ankle_epoch = -1
-        self._ankle_trace_epoch = -1
+        self._ankle_cache_epoch = -1
+        self._ankle_cache_out = None
+        # The reset zeroes the action lag buffer; refill the ankle rows with the
+        # clamped neutral target so the delayed PD target is compliant even before
+        # the first post-reset action has propagated through the delay line.
+        if self.ankle_map is not None and getattr(self.cfg.domain_rand, 'add_lag', False):
+            ids = self.ankle_joint_ids
+            with torch.no_grad():
+                # default_dof_pos is a single (1, num_dof) row; broadcast to the reset envs.
+                neutral_default = self.default_dof_pos[:, ids]
+                neutral_offset = self.motor_offsets[env_ids][:, ids]
+                raw_neutral = (neutral_default + neutral_offset).to(torch.float64)
+                left_neutral, _ = self.ankle_map.limit_with_info(raw_neutral[:, 0:2], 'left')
+                right_neutral, _ = self.ankle_map.limit_with_info(raw_neutral[:, 2:4], 'right')
+                limited_neutral = torch.cat((left_neutral, right_neutral), dim=1)
+                deviation = (limited_neutral - neutral_default.to(torch.float64)
+                             - neutral_offset.to(torch.float64)).to(self.lag_buffer.dtype)
+                self.lag_buffer[env_ids.unsqueeze(1), ids.unsqueeze(0), :] = deviation[:, :, None]
         if 'episode' in self.extras:
             self.extras['episode'].update(ankle_episode)
 

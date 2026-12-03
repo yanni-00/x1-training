@@ -727,6 +727,16 @@ class LeggedRobot(BaseTask):
         """
         # pd controller
         actions_scaled = actions * self.cfg.control.action_scale
+        # Optional ankle joint-target workspace limiter (stage-2 tasks only; no env
+        # defines the hook otherwise, so the rest of the stack is numerically
+        # unchanged). The hook maps the FINAL target (action*scale + default +
+        # offset) and returns it in deviation space, so the value entering the
+        # delay line is the already-clamped target; Limit commutes with the
+        # elementwise delay, and the stage-2 reset refills the lag buffer with the
+        # clamped neutral target, so the PD never sees an unclamped target.
+        ankle_constrain = getattr(self, '_ankle_scaled_action_constrain', None)
+        if ankle_constrain is not None:
+            actions_scaled = ankle_constrain(actions_scaled)
         if self.cfg.domain_rand.add_lag:
             self.lag_buffer[:,:,1:] = self.lag_buffer[:,:,:self.cfg.domain_rand.lag_timesteps_range[1]].clone()
             self.lag_buffer[:,:,0] = actions_scaled.clone()
@@ -747,18 +757,9 @@ class LeggedRobot(BaseTask):
             p_gains = self.p_gains
             d_gains = self.d_gains
 
-        # Final PD targets: delayed action, then the default pose and motor offsets
-        # (deployment equivalent). Optional ankle workspace limiter acts on the FINAL
-        # target AFTER the delay, exactly like rl_controller.cc clamps the received
-        # action target before its PD; no env defines the hook otherwise, so every
-        # other task is numerically unchanged.
-        pd_targets = self.lagged_actions_scaled + self.default_dof_pos + self.motor_offsets
-        ankle_constrain = getattr(self, '_ankle_pd_target_constrain', None)
-        if ankle_constrain is not None:
-            pd_targets = ankle_constrain(pd_targets)
-
         # τ_cmd = Kp(qd - q) - Kd·q̇  (PD only; friction applied after LPF)
-        torques = p_gains * (pd_targets - self.dof_pos) - d_gains * self.dof_vel
+        torques = p_gains * (self.lagged_actions_scaled + self.default_dof_pos - self.dof_pos + self.motor_offsets) - \
+                  d_gains * self.dof_vel
 
         # ankle delivery LPF on PD only: τ_lpf += (τ_cmd - τ_lpf) * sim_dt / τ_d
         if getattr(self.cfg.domain_rand, 'enable_delivery', False):

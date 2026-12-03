@@ -93,6 +93,8 @@ class AnkleWorkspace:
         self._table_flat = table.reshape(-1, 2).contiguous()
         self._last = torch.as_tensor([self.rows - 1, self.columns - 1],
                                      dtype=dtype, device=self.device)
+        # Plain Python bound for the gather guard: never sync the GPU per lookup.
+        self._last_max = float(max(self.rows - 1, self.columns - 1))
 
     # ------------------------------------------------------------------ geometry
     @staticmethod
@@ -142,7 +144,9 @@ class AnkleWorkspace:
         m = -motor if side == 'left' else motor
         u = (m - self.origin.unsqueeze(0)) / self.step
         ok = (u >= -self.epsilon).all(dim=-1) & (u <= self._last + self.epsilon).all(dim=-1)
-        u = u.clamp(min=0.0).minimum(self._last)
+        # Guard gather indices against non-finite lanes (masked out by ``ok``).
+        u = torch.nan_to_num(u, nan=0.0, posinf=self._last_max,
+                             neginf=0.0).clamp(min=0.0).minimum(self._last)
         base = torch.floor(u).clamp(max=self._last - 1.0).to(torch.long)
         fraction = u - base.to(self.dtype)
         i, j = base[:, 0], base[:, 1]
