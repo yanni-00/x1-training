@@ -13,7 +13,17 @@ def main():
     if not args.checkpoint_path:
         raise ValueError('Replay requires --checkpoint_path for a checkpoint produced by this F1 loop')
     path, metadata = verify_checkpoint(args.checkpoint_path, required_task=args.task)
-    if physical.get('profile') == 'stage1_100hz_identified':
+    stage2_group = None
+    if args.task == 'f1_walk_stage2':
+        from humanoid.envs.f1.f1_stage2_ankle_limit_100hz import register_stage2_task
+        group = getattr(args, 'group', None) or metadata.get('stage2_group')
+        if group not in ('A', 'B') or metadata.get('stage2_group') != group:
+            raise ValueError('Stage-2 checkpoint group mismatch with --group/sidecar')
+        if physical.get('profile') != 'stage1_100hz_identified' or metadata['identification_sha256'] is None:
+            raise ValueError('Stage-2 replay requires the identified 100 Hz profile')
+        register_stage2_task(physical, group)
+        stage2_group = group
+    elif physical.get('profile') == 'stage1_100hz_identified':
         from humanoid.envs.f1.f1_identified_100hz import register_identified_task
         if args.task != physical['training']['task'] or metadata['identification_sha256'] is None:
             raise ValueError('Replay requires a checkpoint for the identified 100 Hz profile')
@@ -36,6 +46,10 @@ def main():
     with torch.inference_mode():
         for _ in range(env.max_episode_length):
             obs, _, _, _, _ = env.step(policy(obs))
+    if stage2_group is not None:
+        output = path.parent / f'ankle_targets_{stage2_group}.csv'
+        env.dump_ankle_log(output)
+        print(f'[F1 stage2 replay] group={stage2_group} ankle targets -> {output}', flush=True)
 
 
 if __name__ == '__main__':

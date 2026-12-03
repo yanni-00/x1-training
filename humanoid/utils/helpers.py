@@ -234,6 +234,11 @@ def get_args():
             "type": int,
             "help": "Maximum number of training iterations. Overrides config file if provided.",
         },
+        {
+            "name": "--group",
+            "type": str,
+            "help": "Stage-two checkpoint group (A/B); defaults to the checkpoint sidecar.",
+        },
     ]
     # parse arguments
     args = gymutil.parse_arguments(

@@ -208,7 +208,7 @@ def verify_checkpoint(path, required_task=None, required_iteration=None):
 
 
 def write_checkpoint_metadata(path, task, iteration, parent=None, physical_model=None,
-                              goal_revision='F1-WALK-v1'):
+                              goal_revision='F1-WALK-v1', extra=None):
     if task not in TASKS:
         raise ValueError('Unknown F1 checkpoint task')
     metadata = {'schema_version': 1, 'robot': 'F1-12DOF', 'task': task,
@@ -227,5 +227,13 @@ def write_checkpoint_metadata(path, task, iteration, parent=None, physical_model
                         training_profile_sha256=sha256(TRAINING_ROOT / model['profile_file']))
     else:
         metadata['urdf_sha256'] = identification_asset(read_json(IDENTIFICATION_FILE))[1]
+    if extra is not None:
+        if not isinstance(extra, dict):
+            raise ValueError('Checkpoint metadata extras must be a dict')
+        clash = set(extra) & set(metadata)
+        if clash:
+            raise ValueError('Checkpoint extras may not override provenance keys: '
+                             + ', '.join(sorted(clash)))
+        metadata.update(extra)
     checkpoint_metadata_path(path).write_text(json.dumps(metadata, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     return metadata

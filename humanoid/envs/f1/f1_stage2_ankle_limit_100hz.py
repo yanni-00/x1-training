@@ -1,0 +1,342 @@
+"""F1 100 Hz stage two: ankle joint-target workspace limit (+ optional low swing foot).
+
+Owner order (oma-runs/f1-walking-100hz/all-can-see-it.md): warm-start from the
+identified r14 checkpoint, keep the r14 dynamics/005 URDF/PD/forward rewards/
+command sampling/observation format, add the deployment ankle limiter on the raw
+PD target and a linear penalty on the projected amount, and run two groups:
+  A: limiter + penalty only
+  B: A plus the swing-foot clearance window lowered from 3-6 cm to 2-4 cm
+
+The limiter must match the real machine rule exactly; the torch port lives in
+humanoid/f1_ankle_limit.py and is checked against a compiled C++ probe.
+"""
+import json
+from math import isclose
+
+import torch
+
+from humanoid.f1_ankle_limit import load_ankle_workspace
+from humanoid.f1_contract import CONFIG_ROOT, ROBOT_CONTRACT, nonnegative
+from .f1_identified_forward_progress_100hz import (
+    PROFILE,
+    delay_range,
+    identified_configs,
+)
+from .f1_identified_forward_progress_100hz import F1IdentifiedForwardProgress100HzCfg
+from .f1_forward_progress_100hz import F1ForwardProgress100HzEnv
+from .f1_lateral_swing_direction_100hz import POLICY_DT
+from .f1_target_speed_ramp_100hz import F1TargetSpeedRamp100HzCfgPPO
+
+TASK = 'f1_walk_stage2'
+GOAL_REVISION = 'F1-WALK-100HZ-v2'
+ITERATIONS = 2500
+GROUP_EXPERIMENT_NAME = {
+    'A': 'f1_walk_stage2_100hz_ankle_limit_A',
+    'B': 'f1_walk_stage2_100hz_ankle_limit_B',
+}
+ANKLE_LIMIT_JOINT_LIMIT_RAD = 0.523599   # rl_x1.yaml ankle_target_limit.joint_limit_rad
+ANKLE_LIMIT_MARGIN_RAD = 0.07            # rl_x1.yaml ankle_target_limit.margin_rad
+ANKLE_LIMIT_PENALTY_SCALE = -1.0         # linear penalty on the projected radius (rad)
+MAP_DIR = CONFIG_ROOT / 'ankle_map'
+ANKLE_JOINT_NAMES = ('left_ankle_pitch_joint', 'left_ankle_roll_joint',
+                     'right_ankle_pitch_joint', 'right_ankle_roll_joint')
+
+
+def map_provenance():
+    return json.loads((MAP_DIR / 'provenance.json').read_text(encoding='utf-8'))
+
+
+class F1Stage2AnkleLimitACfg(F1IdentifiedForwardProgress100HzCfg):
+    """Group A: deployment ankle limiter + projection penalty, stage-one feet window."""
+
+    class env(F1IdentifiedForwardProgress100HzCfg.env):
+        goal_revision = GOAL_REVISION
+        stage2_group = 'A'
+        ankle_limit_enabled = True
+        ankle_limit_joint_limit_rad = ANKLE_LIMIT_JOINT_LIMIT_RAD
+        ankle_limit_margin_rad = ANKLE_LIMIT_MARGIN_RAD
+        ankle_limit_map_dir = str(MAP_DIR)
+        ankle_limit_log_in_evaluation = True
+
+    class asset(F1IdentifiedForwardProgress100HzCfg.asset):
+        name = TASK
+
+    class rewards(F1IdentifiedForwardProgress100HzCfg.rewards):
+        class scales(F1IdentifiedForwardProgress100HzCfg.rewards.scales):
+            ankle_limit_projection = ANKLE_LIMIT_PENALTY_SCALE
+
+
+class F1Stage2AnkleLimitBCfg(F1Stage2AnkleLimitACfg):
+    """Group B: identical to A, only the swing-foot clearance window is lowered."""
+
+    class env(F1Stage2AnkleLimitACfg.env):
+        stage2_group = 'B'
+
+    class rewards(F1Stage2AnkleLimitACfg.rewards):
+        target_feet_height = 0.02
+        target_feet_height_max = 0.04
+
+
+class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
+    """Forward-progress task with the ankle workspace limiter in front of the PD target."""
+
+    def _init_buffers(self):
+        super()._init_buffers()
+        cfg = self.cfg.env
+        self.ankle_joint_ids = torch.tensor(
+            [ROBOT_CONTRACT['joint_names'].index(name) for name in ANKLE_JOINT_NAMES],
+            dtype=torch.long, device=self.device)
+        if cfg.ankle_limit_enabled:
+            self.ankle_map = load_ankle_workspace(
+                cfg.ankle_limit_map_dir, device=self.device,
+                joint_limit_rad=cfg.ankle_limit_joint_limit_rad,
+                margin_rad=cfg.ankle_limit_margin_rad)
+        else:
+            self.ankle_map = None
+        # Per-env, per-side (left/right), per-phase (swing=0, stance=1) accumulators.
+        shape = (self.num_envs, 2, 2)
+        self.ankle_stat_steps = torch.zeros(shape, dtype=torch.float64, device=self.device)
+        self.ankle_stat_violations = torch.zeros(shape, dtype=torch.float64, device=self.device)
+        self.ankle_stat_projection = torch.zeros(shape, dtype=torch.float64, device=self.device)
+        self.ankle_stat_projection_max = torch.zeros(shape, dtype=torch.float64, device=self.device)
+        self.ankle_projection = torch.zeros(self.num_envs, dtype=torch.float, device=self.device)
+        self._ankle_cache_epoch = None
+        self._ankle_cache = None
+        self.ankle_log = []
+
+    def _ankle_scaled_action_constrain(self, actions_scaled):
+        """Project the raw ankle target (action*scale + default + offset) onto the map.
+
+        Called from LeggedRobot._compute_torques on every physics substep; the raw
+        target only changes once per policy step, so the result is cached per
+        ``common_step_counter`` epoch (a plain Python int, no device sync).
+        """
+        if self.ankle_map is None:
+            return actions_scaled
+        epoch = int(self.common_step_counter)
+        if self._ankle_cache_epoch == epoch and self._ankle_cache is not None:
+            return self._ankle_cache
+        with torch.no_grad():
+            ids = self.ankle_joint_ids
+            raw_target = actions_scaled + self.default_dof_pos + self.motor_offsets
+            raw_ankle = raw_target[:, ids].to(torch.float64)
+            limited_left, limited_right = self.ankle_map.limit_pair(
+                raw_ankle[:, 0:2], raw_ankle[:, 2:4])
+            limited_ankle = torch.cat((limited_left, limited_right), dim=1)
+            delta = (raw_ankle - limited_ankle).abs()
+            distance = torch.stack((torch.hypot(delta[:, 0], delta[:, 1]),
+                                    torch.hypot(delta[:, 2], delta[:, 3])), dim=1)
+            self._record_ankle_stats(raw_ankle, limited_ankle, distance)
+            self.ankle_projection = distance.sum(dim=1).to(torch.float)
+            if len(self.ankle_log) < self.max_episode_length:
+                entry = [float(self.common_step_counter) * self.dt]
+                entry.extend(raw_ankle[0].tolist())
+                entry.extend(limited_ankle[0].tolist())
+                self.ankle_log.append(entry)
+            limited_deviation = (limited_ankle
+                                 - self.default_dof_pos[:, ids].to(torch.float64)
+                                 - self.motor_offsets[:, ids].to(torch.float64))
+            out = actions_scaled.clone()
+            out[:, ids] = limited_deviation.to(actions_scaled.dtype)
+        self._ankle_cache_epoch = epoch
+        self._ankle_cache = out
+        return out
+
+    def _record_ankle_stats(self, raw_ankle, limited_ankle, distance):
+        """Accumulate violation rate / projection magnitude per side and gait phase."""
+        with torch.no_grad():
+            stance = self._get_stance_mask() > 0.5  # (N, 2), left/right
+        violation = distance > 0.0
+        for side in range(2):
+            for phase in (0, 1):  # 0 swing, 1 stance
+                mask = (stance[:, side] == bool(phase)).to(torch.float64)
+                steps = self.ankle_stat_steps[:, side, phase]
+                self.ankle_stat_steps[:, side, phase] = steps + mask
+                self.ankle_stat_violations[:, side, phase] += violation[:, side].to(torch.float64) * mask
+                self.ankle_stat_projection[:, side, phase] += distance[:, side] * mask
+                self.ankle_stat_projection_max[:, side, phase] = torch.maximum(
+                    self.ankle_stat_projection_max[:, side, phase], distance[:, side] * mask)
+
+    def _reward_ankle_limit_projection(self):
+        """Linear penalty on the projected ankle target distance (sum of both sides, rad)."""
+        return self.ankle_projection
+
+    def reset_idx(self, env_ids):
+        if len(env_ids) == 0:
+            return
+        ankle_episode = {}
+        with torch.no_grad():
+            steps = self.ankle_stat_steps[env_ids]
+            violations = self.ankle_stat_violations[env_ids]
+            projection = self.ankle_stat_projection[env_ids]
+            projection_max = self.ankle_stat_projection_max[env_ids]
+            for side, side_name in enumerate(('left', 'right')):
+                for phase, phase_name in ((0, 'swing'), (1, 'stance')):
+                    total = steps[:, side, phase].sum().clamp(min=1.0)
+                    ankle_episode[f'ankle_violation_rate_{side_name}_{phase_name}'] = (
+                        violations[:, side, phase].sum() / total).to(torch.float)
+                    ankle_episode[f'ankle_projection_mean_{side_name}_{phase_name}'] = (
+                        projection[:, side, phase].sum() / total).to(torch.float)
+                    ankle_episode[f'ankle_projection_max_{side_name}_{phase_name}'] = (
+                        projection_max[:, side, phase].max()).to(torch.float)
+        super().reset_idx(env_ids)
+        self.ankle_stat_steps[env_ids] = 0.0
+        self.ankle_stat_violations[env_ids] = 0.0
+        self.ankle_stat_projection[env_ids] = 0.0
+        self.ankle_stat_projection_max[env_ids] = 0.0
+        self.ankle_projection[env_ids] = 0.0
+        self._ankle_cache_epoch = None
+        self._ankle_cache = None
+        if 'episode' in self.extras:
+            self.extras['episode'].update(ankle_episode)
+
+    def dump_ankle_log(self, path):
+        """Write the evaluation ankle-target trace (env 0) as CSV."""
+        import csv
+        with open(path, 'w', newline='', encoding='utf-8') as stream:
+            writer = csv.writer(stream)
+            writer.writerow(['time_s', 'raw_left_pitch', 'raw_left_roll',
+                             'raw_right_pitch', 'raw_right_roll',
+                             'limited_left_pitch', 'limited_left_roll',
+                             'limited_right_pitch', 'limited_right_roll'])
+            writer.writerows(self.ankle_log)
+
+
+def stage2_configs(physical, group):
+    """Build the stage-2 env/PPO configs with the same identified validation as r14."""
+    if group not in GROUP_EXPERIMENT_NAME:
+        raise ValueError('Stage-2 group must be A or B')
+    if physical.get('profile') != PROFILE:
+        raise ValueError('Expected the dedicated identified 100 Hz training profile')
+    cfg = (F1Stage2AnkleLimitBCfg if group == 'B' else F1Stage2AnkleLimitACfg)()
+    ppo = F1TargetSpeedRamp100HzCfgPPO()
+    cfg.asset.file = '{LEGGED_GYM_ROOT_DIR}/' + physical['urdf_relative_path']
+    groups = {name.split('_', 1)[1] for name in ROBOT_CONTRACT['joint_names']}
+    for field in ('stiffness', 'damping'):
+        gains = physical['control'][field]
+        if set(gains) != groups:
+            raise ValueError(f'{field} must cover all six F1 joint groups')
+        setattr(cfg.control, field, {name: nonnegative(value, f'{field}.{name}')
+                                     for name, value in gains.items()})
+    delay = physical['action_and_feedback_delay']
+    if not isclose(cfg.sim.dt, delay['physics_step_s'], rel_tol=1e-7):
+        raise ValueError('Delay ranges do not match the simulation step')
+    dr = cfg.domain_rand
+    dr.add_lag = True
+    dr.randomize_lag_timesteps = True
+    dr.randomize_lag_timesteps_perstep = False
+    dr.lag_timesteps_range = delay_range(delay['action_steps'])
+    dr.add_dof_lag = True
+    dr.randomize_dof_lag_timesteps = True
+    dr.randomize_dof_lag_timesteps_perstep = False
+    dr.dof_lag_timesteps_range = delay_range(delay['joint_feedback_steps'])
+    delivery = physical['delivery']
+    if (not delivery['enabled']
+            or set(delivery['joint_names']) != {name for name in ROBOT_CONTRACT['joint_names']
+                                               if '_ankle_' in name}):
+        raise ValueError('The delivery filter must cover both axes of both ankles')
+    train = physical['training']
+    cfg.env.num_envs = train['num_envs']
+    ppo.seed = train['seed']
+    ppo.runner.max_iterations = ITERATIONS
+    ppo.runner.experiment_name = GROUP_EXPERIMENT_NAME[group]
+    provenance = map_provenance()
+    cfg.env.checkpoint_extra = {
+        'stage2_group': group,
+        'ankle_limit': {
+            'enabled': True,
+            'joint_limit_rad': cfg.env.ankle_limit_joint_limit_rad,
+            'margin_rad': cfg.env.ankle_limit_margin_rad,
+            'map_revision': provenance.get('revision'),
+            'map_sha256': provenance['map_source']['sha256'],
+            'table_sha256': provenance['table_source']['sha256'],
+            'npz_sha256': provenance['npz_sha256'],
+        },
+        'ankle_limit_penalty_scale': ANKLE_LIMIT_PENALTY_SCALE,
+        'swing_foot_window': [cfg.rewards.target_feet_height,
+                              cfg.rewards.target_feet_height_max],
+    }
+    return cfg, ppo
+
+
+def _leaves(value, prefix, out):
+    """Flatten a cfg object tree into {path: leaf} for exact delta checking."""
+    if isinstance(value, (str, int, float, bool, type(None), list, tuple, dict)):
+        out[prefix] = value
+        return
+    names = [name for name in dir(value) if not name.startswith('_')]
+    for name in names:
+        try:
+            child = getattr(value, name)
+        except Exception:  # pragma: no cover - defensive
+            continue
+        if callable(child) and not isinstance(child, type):
+            continue
+        path = prefix + '.' + name if prefix else name
+        if isinstance(child, (str, int, float, bool, type(None), list, tuple, dict)):
+            out[path] = child
+        elif isinstance(child, type) or hasattr(child, '__dict__'):
+            _leaves(child, path, out)
+        else:
+            out[path] = child
+
+
+def assert_only_declared_deltas(r14_cfg, stage2_cfg, stage2_ppo, group, r14_ppo=None):
+    """Machine gate: the stage-2 cfg may differ from r14 only in the declared leaves."""
+    if group not in GROUP_EXPERIMENT_NAME:
+        raise ValueError('Stage-2 group must be A or B')
+    base, stage = {}, {}
+    _leaves(r14_cfg, '', base)
+    _leaves(stage2_cfg, '', stage)
+    diff = {key for key in set(base) | set(stage) if base.get(key) != stage.get(key)}
+    declared = {
+        'env.goal_revision',
+        'env.stage2_group',
+        'env.ankle_limit_enabled',
+        'env.ankle_limit_joint_limit_rad',
+        'env.ankle_limit_margin_rad',
+        'env.ankle_limit_map_dir',
+        'env.ankle_limit_log_in_evaluation',
+        'env.checkpoint_extra',
+        'asset.name',
+        'rewards.scales.ankle_limit_projection',
+    }
+    if group == 'B':
+        declared |= {'rewards.target_feet_height', 'rewards.target_feet_height_max'}
+    undeclared = diff - declared
+    if undeclared:
+        raise ValueError('Undeclared stage-2 config deltas: ' + ', '.join(sorted(undeclared)))
+    missing = declared - diff
+    if missing:
+        raise ValueError('Declared stage-2 deltas did not take effect: ' + ', '.join(sorted(missing)))
+    if stage2_ppo.runner.experiment_name != GROUP_EXPERIMENT_NAME[group]:
+        raise ValueError('Unexpected stage-2 experiment name')
+    if stage2_ppo.runner.max_iterations != ITERATIONS:
+        raise ValueError('Stage-2 budget must stay at the registered 2500 updates')
+    if r14_ppo is not None:
+        base_ppo, stage_ppo = {}, {}
+        _leaves(r14_ppo, '', base_ppo)
+        _leaves(stage2_ppo, '', stage_ppo)
+        ppo_diff = {key for key in set(base_ppo) | set(stage_ppo)
+                    if base_ppo.get(key) != stage_ppo.get(key)}
+        declared_ppo = {'runner.experiment_name', 'runner.max_iterations'}
+        if ppo_diff - declared_ppo:
+            raise ValueError('Undeclared stage-2 PPO deltas: '
+                             + ', '.join(sorted(ppo_diff - declared_ppo)))
+        if declared_ppo - ppo_diff:
+            raise ValueError('Declared stage-2 PPO deltas did not take effect: '
+                             + ', '.join(sorted(declared_ppo - ppo_diff)))
+    return diff
+
+
+def register_stage2_task(physical, group):
+    from humanoid.algo.ppo.actor_critic_f1_equivariant import register_policy_class
+    from humanoid.envs import task_registry
+
+    cfg, ppo = stage2_configs(physical, group)
+    r14_cfg, r14_ppo = identified_configs(physical)
+    assert_only_declared_deltas(r14_cfg, cfg, ppo, group, r14_ppo)
+    assert isclose(cfg.sim.dt * cfg.control.decimation, POLICY_DT, rel_tol=1e-7)
+    register_policy_class()
+    task_registry.register(TASK, F1Stage2AnkleLimit100HzEnv, cfg, ppo)
+    return task_registry

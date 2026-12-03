@@ -727,6 +727,13 @@ class LeggedRobot(BaseTask):
         """
         # pd controller
         actions_scaled = actions * self.cfg.control.action_scale
+        # Optional ankle joint-target workspace limiter (stage-2 tasks only; no env
+        # defines the hook otherwise, so the rest of the stack is numerically unchanged).
+        # The limiter maps the raw target angle and the result is delayed exactly like the
+        # raw action below (Limit and the elementwise lag commute), matching the deploy rule.
+        ankle_constrain = getattr(self, '_ankle_scaled_action_constrain', None)
+        if ankle_constrain is not None:
+            actions_scaled = ankle_constrain(actions_scaled)
         if self.cfg.domain_rand.add_lag:
             self.lag_buffer[:,:,1:] = self.lag_buffer[:,:,:self.cfg.domain_rand.lag_timesteps_range[1]].clone()
             self.lag_buffer[:,:,0] = actions_scaled.clone()

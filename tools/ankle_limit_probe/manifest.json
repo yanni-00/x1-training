@@ -1,0 +1,13 @@
+{
+  "deploy_root": "D:\\工作资料\\02机器人\\01F1项目\\1_deploy_F1_weilai\\src\\module\\dcu_driver_module",
+  "original_sha256": {
+    "ankle_kinematics.h": "b4dfe478f45dc482f8415c03eeb5d4600909c6f2d930fa69da169f4983194e14",
+    "ankle_transmission.h": "ee31b38543ea63708899a226037e2ea4b1f4a857398a8204cf65f9ad17e45dc3",
+    "transmission.h": "3959972ae4e473110c05f717338e72111af4fef708341841b85b8159e026dce7",
+    "ankle_kinematics.cc": "5faa0dcca4c667bd405d2480a8d440095db7dbbeaa77e0d4f0a19411a27e4017",
+    "ankle_transmission.cc": "089c812a88f299e5e916febe8b0142076ff3c5023918b1692b936a196d84593f"
+  },
+  "loader_replaced": true,
+  "supports_made_public": true,
+  "eigen_include_stripped": true
+}
