@@ -191,6 +191,11 @@ class AnkleWorkspace:
         box_radius = self.joint_limit / maximum
         end = torch.minimum(box_radius, radius + self.margin)
         supports_end = self.supports(at_radius(end), side)
+        supports_raw = self.supports(safe, side)
+        # C++ early return: a compliant raw target inside the margin band is handed
+        # back unchanged (bit-exact); reproduce that branch explicitly so training
+        # statistics never count rounding as a projection.
+        early_return = supports_end & (radius + self.margin <= box_radius) & supports_raw
         search = ~supports_end
         inside = torch.zeros_like(end)
         for _ in range(BOUNDARY_SEARCH_ITERATIONS):
@@ -204,6 +209,7 @@ class AnkleWorkspace:
         limited = at_radius(limited_radius)
         supports_limited = self.supports(limited, side)
         out = torch.where(supports_limited.unsqueeze(-1), limited, torch.zeros_like(limited))
+        out = torch.where(early_return.unsqueeze(-1), q, out)
         out = torch.where((finite & ~zero).unsqueeze(-1), out, q)
         info = {
             'finite': finite,
@@ -212,7 +218,9 @@ class AnkleWorkspace:
             'boundary_radius': end,
             'used_search': search,
             'supports_end': supports_end,
+            'supports_raw': supports_raw,
             'supports_limited': supports_limited,
+            'early_return': early_return & finite & ~zero,
         }
         return out, info
 

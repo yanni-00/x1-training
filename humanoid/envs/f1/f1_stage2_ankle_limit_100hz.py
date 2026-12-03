@@ -37,6 +37,7 @@ GROUP_EXPERIMENT_NAME = {
 ANKLE_LIMIT_JOINT_LIMIT_RAD = 0.523599   # rl_x1.yaml ankle_target_limit.joint_limit_rad
 ANKLE_LIMIT_MARGIN_RAD = 0.07            # rl_x1.yaml ankle_target_limit.margin_rad
 ANKLE_LIMIT_PENALTY_SCALE = -1.0         # linear penalty on the projected radius (rad)
+PROJECTION_TOL = 1e-12                   # shared projection decision (training and replay)
 MAP_DIR = CONFIG_ROOT / 'ankle_map'
 ANKLE_JOINT_NAMES = ('left_ankle_pitch_joint', 'left_ankle_roll_joint',
                      'right_ankle_pitch_joint', 'right_ankle_roll_joint')
@@ -95,65 +96,90 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         else:
             self.ankle_map = None
         # Per-env, per-side (left/right), per-phase (swing=0, stance=1) accumulators.
+        # Counters are updated per physics step on the target that actually enters PD.
         shape = (self.num_envs, 2, 2)
         self.ankle_stat_steps = torch.zeros(shape, dtype=torch.float64, device=self.device)
-        self.ankle_stat_violations = torch.zeros(shape, dtype=torch.float64, device=self.device)
+        self.ankle_stat_projected = torch.zeros(shape, dtype=torch.float64, device=self.device)
+        self.ankle_stat_unsupported = torch.zeros(shape, dtype=torch.float64, device=self.device)
+        self.ankle_stat_margin_projected = torch.zeros(shape, dtype=torch.float64, device=self.device)
         self.ankle_stat_projection = torch.zeros(shape, dtype=torch.float64, device=self.device)
         self.ankle_stat_projection_max = torch.zeros(shape, dtype=torch.float64, device=self.device)
         self.ankle_projection = torch.zeros(self.num_envs, dtype=torch.float, device=self.device)
-        self._ankle_cache_epoch = None
-        self._ankle_cache = None
+        self._ankle_epoch = -1
+        self._ankle_trace_epoch = -1
         self.ankle_log = []
 
-    def _ankle_scaled_action_constrain(self, actions_scaled):
-        """Project the raw ankle target (action*scale + default + offset) onto the map.
+    def _ankle_pd_target_constrain(self, pd_targets):
+        """Clamp the FINAL PD target after the action delay (deployment order).
 
-        Called from LeggedRobot._compute_torques on every physics substep; the raw
-        target only changes once per policy step, so the result is cached per
-        ``common_step_counter`` epoch (a plain Python int, no device sync).
+        ``LeggedRobot._compute_torques`` builds ``lagged_action*scale + default + offset``
+        and hands it here on every physics step; the returned ankles replace exactly
+        that target, so the PD always sees a compliant (or explicitly zeroed) angle.
+        Statistics and the penalty use the same post-delay target.
         """
         if self.ankle_map is None:
-            return actions_scaled
-        epoch = int(self.common_step_counter)
-        if self._ankle_cache_epoch == epoch and self._ankle_cache is not None:
-            return self._ankle_cache
+            return pd_targets
         with torch.no_grad():
             ids = self.ankle_joint_ids
-            raw_target = actions_scaled + self.default_dof_pos + self.motor_offsets
-            raw_ankle = raw_target[:, ids].to(torch.float64)
-            limited_left, limited_right = self.ankle_map.limit_pair(
-                raw_ankle[:, 0:2], raw_ankle[:, 2:4])
+            raw_ankle = pd_targets[:, ids].to(torch.float64)
+            limited_left, info_left = self.ankle_map.limit_with_info(raw_ankle[:, 0:2], 'left')
+            limited_right, info_right = self.ankle_map.limit_with_info(raw_ankle[:, 2:4], 'right')
             limited_ankle = torch.cat((limited_left, limited_right), dim=1)
             delta = (raw_ankle - limited_ankle).abs()
             distance = torch.stack((torch.hypot(delta[:, 0], delta[:, 1]),
                                     torch.hypot(delta[:, 2], delta[:, 3])), dim=1)
-            self._record_ankle_stats(raw_ankle, limited_ankle, distance)
-            self.ankle_projection = distance.sum(dim=1).to(torch.float)
-            if len(self.ankle_log) < self.max_episode_length:
-                entry = [float(self.common_step_counter) * self.dt]
+            projected = distance > PROJECTION_TOL
+            unsupported = torch.stack((~info_left['supports_raw'],
+                                       ~info_right['supports_raw']), dim=1)
+            margin_projected = projected & ~unsupported
+            self._record_ankle_stats(projected, unsupported, margin_projected, distance)
+
+            # Linear penalty uses the worst projection inside the current policy step.
+            epoch = int(self.common_step_counter)
+            if self._ankle_epoch != epoch:
+                self._ankle_epoch = epoch
+                self.ankle_projection.zero_()
+            self.ankle_projection = torch.maximum(
+                self.ankle_projection, distance.sum(dim=1).to(torch.float))
+
+            if (self.cfg.env.execution_mode == 'evaluation'
+                    and getattr(self.cfg.env, 'ankle_limit_log_in_evaluation', False)
+                    and self._ankle_trace_epoch != epoch
+                    and len(self.ankle_log) < self.max_episode_length):
+                self._ankle_trace_epoch = epoch
+                actual = self.dof_pos[0, ids].to(torch.float64)[None, :]
+                _, actual_left = self.ankle_map.limit_with_info(actual[:, 0:2], 'left')
+                _, actual_right = self.ankle_map.limit_with_info(actual[:, 2:4], 'right')
+                entry = [float(self.episode_length_buf[0]) * self.dt]
                 entry.extend(raw_ankle[0].tolist())
                 entry.extend(limited_ankle[0].tolist())
+                entry.extend(actual[0].tolist())
+                entry.extend((float(info_left['boundary_radius'][0]),
+                              float(info_right['boundary_radius'][0]),
+                              float(actual_left['boundary_radius'][0]),
+                              float(actual_right['boundary_radius'][0])))
+                entry.extend((int(bool(info_left['supports_raw'][0])),
+                              int(bool(info_right['supports_raw'][0])),
+                              int(bool(info_left['supports_limited'][0])),
+                              int(bool(info_right['supports_limited'][0]))))
                 self.ankle_log.append(entry)
-            limited_deviation = (limited_ankle
-                                 - self.default_dof_pos[:, ids].to(torch.float64)
-                                 - self.motor_offsets[:, ids].to(torch.float64))
-            out = actions_scaled.clone()
-            out[:, ids] = limited_deviation.to(actions_scaled.dtype)
-        self._ankle_cache_epoch = epoch
-        self._ankle_cache = out
+
+            out = pd_targets.clone()
+            out[:, ids] = limited_ankle.to(pd_targets.dtype)
         return out
 
-    def _record_ankle_stats(self, raw_ankle, limited_ankle, distance):
-        """Accumulate violation rate / projection magnitude per side and gait phase."""
+    def _record_ankle_stats(self, projected, unsupported, margin_projected, distance):
+        """Accumulate rates/magnitudes per side and gait phase on the PD-path target."""
         with torch.no_grad():
             stance = self._get_stance_mask() > 0.5  # (N, 2), left/right
-        violation = distance > 0.0
         for side in range(2):
             for phase in (0, 1):  # 0 swing, 1 stance
                 mask = (stance[:, side] == bool(phase)).to(torch.float64)
-                steps = self.ankle_stat_steps[:, side, phase]
-                self.ankle_stat_steps[:, side, phase] = steps + mask
-                self.ankle_stat_violations[:, side, phase] += violation[:, side].to(torch.float64) * mask
+                self.ankle_stat_steps[:, side, phase] += mask
+                self.ankle_stat_projected[:, side, phase] += projected[:, side].to(torch.float64) * mask
+                self.ankle_stat_unsupported[:, side, phase] += unsupported[:, side].to(torch.float64) * mask
+                self.ankle_stat_margin_projected[:, side, phase] += (
+                    margin_projected[:, side].to(torch.float64) * mask)
                 self.ankle_stat_projection[:, side, phase] += distance[:, side] * mask
                 self.ankle_stat_projection_max[:, side, phase] = torch.maximum(
                     self.ankle_stat_projection_max[:, side, phase], distance[:, side] * mask)
@@ -168,26 +194,34 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         ankle_episode = {}
         with torch.no_grad():
             steps = self.ankle_stat_steps[env_ids]
-            violations = self.ankle_stat_violations[env_ids]
-            projection = self.ankle_stat_projection[env_ids]
-            projection_max = self.ankle_stat_projection_max[env_ids]
+            per_phase = steps.clamp(min=1.0)
             for side, side_name in enumerate(('left', 'right')):
                 for phase, phase_name in ((0, 'swing'), (1, 'stance')):
-                    total = steps[:, side, phase].sum().clamp(min=1.0)
-                    ankle_episode[f'ankle_violation_rate_{side_name}_{phase_name}'] = (
-                        violations[:, side, phase].sum() / total).to(torch.float)
+                    denominator = per_phase[:, side, phase].sum()
+                    ankle_episode[f'ankle_projection_rate_{side_name}_{phase_name}'] = (
+                        self.ankle_stat_projected[env_ids][:, side, phase].sum()
+                        / denominator).to(torch.float)
+                    ankle_episode[f'ankle_unsupported_rate_{side_name}_{phase_name}'] = (
+                        self.ankle_stat_unsupported[env_ids][:, side, phase].sum()
+                        / denominator).to(torch.float)
+                    ankle_episode[f'ankle_margin_projected_rate_{side_name}_{phase_name}'] = (
+                        self.ankle_stat_margin_projected[env_ids][:, side, phase].sum()
+                        / denominator).to(torch.float)
                     ankle_episode[f'ankle_projection_mean_{side_name}_{phase_name}'] = (
-                        projection[:, side, phase].sum() / total).to(torch.float)
+                        self.ankle_stat_projection[env_ids][:, side, phase].sum()
+                        / denominator).to(torch.float)
                     ankle_episode[f'ankle_projection_max_{side_name}_{phase_name}'] = (
-                        projection_max[:, side, phase].max()).to(torch.float)
+                        self.ankle_stat_projection_max[env_ids][:, side, phase].max()).to(torch.float)
         super().reset_idx(env_ids)
         self.ankle_stat_steps[env_ids] = 0.0
-        self.ankle_stat_violations[env_ids] = 0.0
+        self.ankle_stat_projected[env_ids] = 0.0
+        self.ankle_stat_unsupported[env_ids] = 0.0
+        self.ankle_stat_margin_projected[env_ids] = 0.0
         self.ankle_stat_projection[env_ids] = 0.0
         self.ankle_stat_projection_max[env_ids] = 0.0
         self.ankle_projection[env_ids] = 0.0
-        self._ankle_cache_epoch = None
-        self._ankle_cache = None
+        self._ankle_epoch = -1
+        self._ankle_trace_epoch = -1
         if 'episode' in self.extras:
             self.extras['episode'].update(ankle_episode)
 
@@ -196,10 +230,17 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         import csv
         with open(path, 'w', newline='', encoding='utf-8') as stream:
             writer = csv.writer(stream)
-            writer.writerow(['time_s', 'raw_left_pitch', 'raw_left_roll',
+            writer.writerow(['time_s',
+                             'raw_left_pitch', 'raw_left_roll',
                              'raw_right_pitch', 'raw_right_roll',
                              'limited_left_pitch', 'limited_left_roll',
-                             'limited_right_pitch', 'limited_right_roll'])
+                             'limited_right_pitch', 'limited_right_roll',
+                             'actual_left_pitch', 'actual_left_roll',
+                             'actual_right_pitch', 'actual_right_roll',
+                             'boundary_left_limited', 'boundary_right_limited',
+                             'boundary_left_actual', 'boundary_right_actual',
+                             'supports_raw_left', 'supports_raw_right',
+                             'supports_limited_left', 'supports_limited_right'])
             writer.writerows(self.ankle_log)
 
 

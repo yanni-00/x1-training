@@ -35,6 +35,10 @@ def main():
     env_cfg.domain_rand.push_robots = False
     # Identified actuator parameters use their nominal values during play.
     env_cfg.env.nominal_identification = True
+    if stage2_group is not None:
+        # Q3 play configuration: both pure delays off, ankle torque LPF retained.
+        env_cfg.domain_rand.add_lag = False
+        env_cfg.domain_rand.add_dof_lag = False
     args.num_envs = 1
     env, _ = task_registry.make_env(name=args.task, args=args, env_cfg=env_cfg)
     train_cfg.runner.resume = False

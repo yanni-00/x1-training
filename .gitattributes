@@ -1,1 +1,4 @@
 * -text
+# Shell scripts must stay LF: a CR inside `set -o pipefail` aborts under bash.
+*.sh text eol=lf
+tools/ankle_limit_probe/build.sh text eol=lf

@@ -79,13 +79,48 @@ def test_box_clamp_and_inside_targets():
     safe = torch.tensor([[0.3, 0.2], [-0.20350064, 0.0], [0.1, -0.1]], dtype=torch.float64)
     edge = torch.tensor([[0.6, 0.0], [0.0, 0.6], [-0.6, 0.35]], dtype=torch.float64)
     for side in SIDES:
-        out = workspace.limit(safe, side)
-        assert torch.allclose(out, safe, atol=1e-12), side
+        limited_safe, info = workspace.limit_with_info(safe, side)
+        # C++ early return: compliant targets are handed back bit-exactly.
+        assert torch.equal(limited_safe, safe), side
+        assert bool(info['early_return'].all()), side
         limited = workspace.limit(edge, side)
         radius = torch.hypot(limited[:, 0], limited[:, 1])
         assert bool((radius <= JOINT_LIMIT - MARGIN + 1e-9).all()), side
         # The projected point stays inside the workspace by construction.
         assert bool(workspace.supports(limited, side).all()), side
+
+
+def test_compliant_grid_returns_bit_exact():
+    workspace = _workspace()
+    values = torch.linspace(-0.32, 0.32, 33, dtype=torch.float64)
+    grid = torch.stack(torch.meshgrid(values, values, indexing='ij'), dim=-1).reshape(-1, 2)
+    for side in SIDES:
+        limited, info = workspace.limit_with_info(grid, side)
+        early = info['early_return']
+        # The C++ early return hands the raw target back bit-exactly (no ULP drift).
+        assert bool(early.any()), side
+        assert torch.equal(limited[early], grid[early]), side
+        delta = (limited - grid).abs().amax(dim=-1)
+        assert float(delta[early].max()) == 0.0, side
+        # Interior targets far from the margin band are all early returns; a
+        # supported target inside the margin band may still be projected inward.
+        projected = delta > 1e-12
+        assert bool((~projected[early]).all()), side
+        assert bool(projected.any()), side
+
+
+def test_margin_band_projection_is_counted():
+    workspace = _workspace()
+    # Along +pitch the workspace boundary is beyond the joint box; targets inside
+    # the box but within margin_rad of the box edge are supported and projected.
+    edge = torch.tensor([[0.5, 0.0], [-0.5, 0.0]], dtype=torch.float64)
+    for side in SIDES:
+        raw_supported = workspace.supports(edge, side)
+        limited, info = workspace.limit_with_info(edge, side)
+        delta = (limited - edge).abs().amax(dim=-1)
+        assert bool(raw_supported.all()), side
+        assert bool((delta > 1e-12).all()), side
+        assert bool((~info['early_return']).all()), side
 
 
 def test_mirror_equivariance():
