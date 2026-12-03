@@ -92,7 +92,15 @@ def main():
     finite_probe = probe_out[finite]
     delta = (finite_out - finite_probe).abs().amax(dim=-1)
 
-    torch_changed = torch.isnan(torch_out).any(dim=-1) | (torch_out != q).any(dim=-1)
+    # The C++ early-return path hands back the raw target bit-exactly; the torch
+    # port recomputes it as radius*direction, which can differ by one ULP. The
+    # deployment decision is "did the target move", so compare with the stored
+    # numerical tolerance instead of bit equality; NaN rows compare by C++
+    # semantics (NaN == NaN is false, so those rows count as "changed").
+    delta_rows = (torch_out - q).abs().amax(dim=-1)
+    torch_changed = torch.where(
+        finite, delta_rows > EXACT_TOL,
+        torch.isnan(torch_out).any(dim=-1) | (torch_out != q).any(dim=-1))
     changed_mismatch = torch_changed != probe_changed
     supports_mismatch = torch_supports != probe_supports
 

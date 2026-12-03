@@ -102,7 +102,10 @@ class TaskRegistry():
         if activity == 'training':
             if name == 'f1_walk_stage1' and (getattr(args, 'resume', False) or checkpoint_path):
                 raise ValueError('README stage one trains F1 from scratch')
-            if name == 'f1_walk_stage2':
+            # The ankle-limit stage two warm-starts inside its own entry (parent
+            # verified against configs/warm_start_stage2_parent.json before the
+            # optimizer rebuild), so it does not pass --checkpoint_path here.
+            if name == 'f1_walk_stage2' and not getattr(env_cfg.env, 'stage2_warm_start', False):
                 if not checkpoint_path:
                     raise ValueError('F1 stage two requires --checkpoint_path from F1 stage one')
                 verify_checkpoint(checkpoint_path, required_task='f1_walk_stage1',
@@ -158,7 +161,10 @@ class TaskRegistry():
         resume_path = getattr(args, 'checkpoint_path', None) or train_cfg.runner.resume_path
         if activity == 'training' and name == 'f1_walk_stage1' and (train_cfg.runner.resume or resume_path):
             raise ValueError('F1 stage one must train from scratch')
-        if activity == 'training' and name == 'f1_walk_stage2':
+        # The ankle-limit stage two verifies and loads its warm-start parent in the
+        # entry itself (weights-only, rebuilt optimizers), so it is exempt here.
+        if (activity == 'training' and name == 'f1_walk_stage2'
+                and not getattr(env.cfg.env, 'stage2_warm_start', False)):
             if not resume_path:
                 raise ValueError('F1 stage two requires an explicit stage-one checkpoint')
             resume_path, _ = verify_checkpoint(resume_path, required_task='f1_walk_stage1',

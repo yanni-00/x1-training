@@ -171,15 +171,33 @@ def sha256(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def remove_function(source, signature):
+    start = source.find(signature)
+    if start < 0:
+        raise SystemExit(f'function not found: {signature}')
+    brace = source.find('{', start)
+    depth = 0
+    for index in range(brace, len(source)):
+        if source[index] == '{':
+            depth += 1
+        elif source[index] == '}':
+            depth -= 1
+            if depth == 0:
+                return source[:start] + source[index + 1:]
+    raise SystemExit(f'unbalanced braces: {signature}')
+
+
 def replace_load_model(source):
+    # The YAML helpers are only used by the YAML LoadModel; the probe loader does
+    # not need them, so they are dropped together with the function.
+    source = remove_function(source, 'double Positive(const YAML::Node& node)')
+    source = remove_function(source, 'ankle::Geometry ParseGeometry(const YAML::Node& node)')
     start = source.find('std::shared_ptr<const AnkleModel> LoadModel(')
     if start < 0:
         raise SystemExit('LoadModel definition not found in ankle_transmission.cc')
     end = source.find('const char* LookupError(', start)
     if end < 0:
         raise SystemExit('LookupError definition not found after LoadModel')
-    # Keep the `namespace {` block layout: LoadModel sits inside it; replace the
-    # function only, preserving the closing context that precedes LookupError.
     return source[:start] + LOADER.strip() + '\n\n' + source[end:]
 
 

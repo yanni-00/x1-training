@@ -52,6 +52,7 @@ class F1Stage2AnkleLimitACfg(F1IdentifiedForwardProgress100HzCfg):
     class env(F1IdentifiedForwardProgress100HzCfg.env):
         goal_revision = GOAL_REVISION
         stage2_group = 'A'
+        stage2_warm_start = True
         ankle_limit_enabled = True
         ankle_limit_joint_limit_rad = ANKLE_LIMIT_JOINT_LIMIT_RAD
         ankle_limit_margin_rad = ANKLE_LIMIT_MARGIN_RAD
@@ -292,6 +293,7 @@ def assert_only_declared_deltas(r14_cfg, stage2_cfg, stage2_ppo, group, r14_ppo=
     declared = {
         'env.goal_revision',
         'env.stage2_group',
+        'env.stage2_warm_start',
         'env.ankle_limit_enabled',
         'env.ankle_limit_joint_limit_rad',
         'env.ankle_limit_margin_rad',

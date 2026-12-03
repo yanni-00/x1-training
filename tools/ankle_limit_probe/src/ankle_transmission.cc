@@ -35,29 +35,8 @@ bool Finite(const ankle::Vec2& value) {
 double Maximum(const ankle::Vec2& value) {
   return std::max(std::abs(value[0]),std::abs(value[1]));
 }
-double Positive(const YAML::Node& node) {
-  const auto value=node.as<double>();
-  Require(std::isfinite(value) && value>0,"Invalid ankle numerical setting");
-  return value;
-}
-ankle::Geometry ParseGeometry(const YAML::Node& node) {
-  Require(node.IsSequence() && node.size()==2,"Expected long and short ankle branches");
-  std::array<double,22> packed{};
-  for (std::size_t k=0;k<2;++k) {
-    const auto motor=node[k]["motor_center"].as<std::vector<double>>();
-    const auto foot=node[k]["foot_attachment"].as<std::vector<double>>();
-    Require(motor.size()==3 && foot.size()==3,"Invalid ankle point coordinates");
-    auto* b=packed.data()+11*k;
-    std::copy(motor.begin(),motor.end(),b);
-    std::copy(foot.begin(),foot.end(),b+3);
-    b[6]=node[k]["radius"].as<double>();
-    b[7]=node[k]["rod_length"].as<double>();
-    b[8]=node[k]["zero_angle"].as<double>();
-    b[9]=node[k]["assembly_sign"].as<double>();
-    b[10]=node[k]["motor_direction"].as<double>();
-  }
-  return ankle::unpack(packed.data(),packed.size());
-}
+
+
 std::shared_ptr<const AnkleModel> LoadModel(const std::string& path) {
   const auto config_path=std::filesystem::absolute(path).lexically_normal();
   static std::mutex cache_mutex;
