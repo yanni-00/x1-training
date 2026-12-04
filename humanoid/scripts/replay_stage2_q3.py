@@ -64,7 +64,7 @@ def main():
                         help='one or more r14 Q3 protocol files; cases are merged so the '
                              'full registered gate set can be evaluated in one run')
     parser.add_argument('--output', required=True)
-    parser.add_argument('--group', default=None, choices=('A', 'B'),
+    parser.add_argument('--group', default=None, choices=('A', 'B', 'C'),
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
     parser.add_argument('--case', default=None, help='comma-separated subset')
@@ -134,7 +134,7 @@ def main():
     path, metadata = verify_checkpoint(checkpoint_path, required_task=TASK,
                                        required_iteration=iteration)
     group = options.group or metadata.get('stage2_group')
-    if group not in ('A', 'B') or metadata.get('stage2_group') != group:
+    if group not in ('A', 'B', 'C') or metadata.get('stage2_group') != group:
         raise ValueError('Stage-2 checkpoint group mismatch with --group/sidecar')
     if metadata.get('identification_sha256') is None:
         raise ValueError('Stage-2 replay requires the identified 100 Hz profile')
@@ -233,6 +233,10 @@ def main():
         dr.randomize_dof_lag_timesteps = True
         dr.randomize_lag_timesteps_perstep = False
         dr.randomize_dof_lag_timesteps_perstep = False
+        # The env was built with the randomization flags off, which typed the delay
+        # indices as float; per-episode sampling writes long indices.
+        env.lag_timestep = env.lag_timestep.long()
+        env.dof_lag_timestep = env.dof_lag_timestep.long()
     dr.randomize_joint_armature_each_joint = True
     if not np.isclose(env.dt, 1 / protocol['policy_hz'], rtol=1e-7, atol=0):
         raise ValueError('Effective replay policy period mismatch: ' + repr(env.dt))

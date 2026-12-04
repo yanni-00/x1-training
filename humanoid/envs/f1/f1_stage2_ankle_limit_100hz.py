@@ -33,7 +33,16 @@ ITERATIONS = 2500
 GROUP_EXPERIMENT_NAME = {
     'A': 'f1_walk_stage2_100hz_ankle_limit_A',
     'B': 'f1_walk_stage2_100hz_ankle_limit_B',
+    'C': 'f1_walk_stage2_100hz_low_lift_penalty',
 }
+GROUPS = tuple(GROUP_EXPERIMENT_NAME)
+# Group C: continuous swing-phase penalty above this lift (m). Calibrated on the
+# group A replay: with the accumulated feet_height metric, A carries 1.60 m/s of
+# excess above 0.04 m (both feet). Scale -0.10 gives ~0.16/s, about 30 % of the
+# ref_joint_pos term (0.535/s): a materially stronger signal than the reward-only
+# clearance window (~0.054/s), while keeping A's window and all other terms intact.
+HIGH_LIFT_THRESHOLD_M = 0.04
+HIGH_LIFT_PENALTY_SCALE = -0.10
 ANKLE_LIMIT_JOINT_LIMIT_RAD = 0.523599   # rl_x1.yaml ankle_target_limit.joint_limit_rad
 ANKLE_LIMIT_MARGIN_RAD = 0.07            # rl_x1.yaml ankle_target_limit.margin_rad
 ANKLE_LIMIT_PENALTY_SCALE = -1.0         # linear penalty on the projected radius (rad)
@@ -77,6 +86,25 @@ class F1Stage2AnkleLimitBCfg(F1Stage2AnkleLimitACfg):
     class rewards(F1Stage2AnkleLimitACfg.rewards):
         target_feet_height = 0.02
         target_feet_height_max = 0.04
+
+
+class F1Stage2LowLiftPenaltyCfg(F1Stage2AnkleLimitACfg):
+    """Group C: group A plus a continuous penalty for swing lift above 4 cm.
+
+    The group A clearance window (0.03-0.06 m) is reward-only above the band, so
+    lowering the window did not lower the swing peaks. C keeps A's windows and
+    adds a per-step negative term proportional to how far the accumulated swing
+    lift exceeds 0.04 m; A is the unchanged control.
+    """
+
+    class env(F1Stage2AnkleLimitACfg.env):
+        stage2_group = 'C'
+
+    class rewards(F1Stage2AnkleLimitACfg.rewards):
+        high_lift_threshold = HIGH_LIFT_THRESHOLD_M
+
+        class scales(F1Stage2AnkleLimitACfg.rewards.scales):
+            high_lift_penalty = HIGH_LIFT_PENALTY_SCALE
 
 
 class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
@@ -196,6 +224,20 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         """Linear penalty on the projected ankle target distance (sum of both sides, rad)."""
         return self.ankle_projection
 
+    def _reward_high_lift_penalty(self):
+        """Group C: continuous swing-phase excess above the low-lift threshold.
+
+        Uses the same accumulated ``feet_height`` buffer as ``_reward_feet_clearance``
+        (which runs earlier: reward functions are processed alphabetically), so the
+        penalty sees exactly the lift the clearance window scores.
+        """
+        threshold = getattr(self.cfg.rewards, 'high_lift_threshold', None)
+        if threshold is None:
+            return torch.zeros(self.num_envs, device=self.device)
+        excess = torch.clamp(self.feet_height - float(threshold), min=0.0)
+        swing = 1.0 - self._get_stance_mask()
+        return torch.sum(excess * swing, dim=1)
+
     def reset_idx(self, env_ids):
         if len(env_ids) == 0:
             return
@@ -275,11 +317,13 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
 
 def stage2_configs(physical, group):
     """Build the stage-2 env/PPO configs with the same identified validation as r14."""
-    if group not in GROUP_EXPERIMENT_NAME:
-        raise ValueError('Stage-2 group must be A or B')
+    if group not in GROUPS:
+        raise ValueError('Stage-2 group must be one of ' + ', '.join(GROUPS))
     if physical.get('profile') != PROFILE:
         raise ValueError('Expected the dedicated identified 100 Hz training profile')
-    cfg = (F1Stage2AnkleLimitBCfg if group == 'B' else F1Stage2AnkleLimitACfg)()
+    cfg = {'A': F1Stage2AnkleLimitACfg,
+           'B': F1Stage2AnkleLimitBCfg,
+           'C': F1Stage2LowLiftPenaltyCfg}[group]()
     ppo = F1TargetSpeedRamp100HzCfgPPO()
     cfg.asset.file = '{LEGGED_GYM_ROOT_DIR}/' + physical['urdf_relative_path']
     groups = {name.split('_', 1)[1] for name in ROBOT_CONTRACT['joint_names']}
@@ -326,6 +370,8 @@ def stage2_configs(physical, group):
         'ankle_limit_penalty_scale': ANKLE_LIMIT_PENALTY_SCALE,
         'swing_foot_window': [cfg.rewards.target_feet_height,
                               cfg.rewards.target_feet_height_max],
+        'high_lift': {'threshold_m': getattr(cfg.rewards, 'high_lift_threshold', None),
+                      'penalty_scale': getattr(cfg.rewards.scales, 'high_lift_penalty', 0.0)},
     }
     return cfg, ppo
 
@@ -354,8 +400,8 @@ def _leaves(value, prefix, out):
 
 def assert_only_declared_deltas(r14_cfg, stage2_cfg, stage2_ppo, group, r14_ppo=None):
     """Machine gate: the stage-2 cfg may differ from r14 only in the declared leaves."""
-    if group not in GROUP_EXPERIMENT_NAME:
-        raise ValueError('Stage-2 group must be A or B')
+    if group not in GROUPS:
+        raise ValueError('Stage-2 group must be one of ' + ', '.join(GROUPS))
     base, stage = {}, {}
     _leaves(r14_cfg, '', base)
     _leaves(stage2_cfg, '', stage)
@@ -375,6 +421,8 @@ def assert_only_declared_deltas(r14_cfg, stage2_cfg, stage2_ppo, group, r14_ppo=
     }
     if group == 'B':
         declared |= {'rewards.target_feet_height', 'rewards.target_feet_height_max'}
+    if group == 'C':
+        declared |= {'rewards.high_lift_threshold', 'rewards.scales.high_lift_penalty'}
     undeclared = diff - declared
     if undeclared:
         raise ValueError('Undeclared stage-2 config deltas: ' + ', '.join(sorted(undeclared)))

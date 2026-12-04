@@ -50,7 +50,7 @@ def verify_parent(checkpoint, record):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--group', required=True, choices=('A', 'B'),
+    parser.add_argument('--group', required=True, choices=('A', 'B', 'C'),
                         help='A: ankle limiter + penalty; B: A plus 2-4 cm swing window')
     parser.add_argument('--parent-checkpoint',
                         default=str(TRAINING_ROOT / 'assets/warm_start_stage2/model_6000.pt'),
@@ -108,6 +108,8 @@ def main():
           f'joint_limit={cfg.env.ankle_limit_joint_limit_rad} '
           f'penalty={cfg.rewards.scales.ankle_limit_projection} '
           f'feet_window=({cfg.rewards.target_feet_height},{cfg.rewards.target_feet_height_max}) '
+          f'high_lift=({getattr(cfg.rewards, "high_lift_threshold", None)},'
+          f'{getattr(cfg.rewards.scales, "high_lift_penalty", 0.0)}) '
           f'delay_action={dr.lag_timesteps_range} delay_feedback={dr.dof_lag_timesteps_range}',
           flush=True)
 
