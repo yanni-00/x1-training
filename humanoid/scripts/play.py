@@ -17,7 +17,7 @@ def main():
     if args.task == 'f1_walk_stage2':
         from humanoid.envs.f1.f1_stage2_ankle_limit_100hz import register_stage2_task
         group = getattr(args, 'group', None) or metadata.get('stage2_group')
-        if group not in ('A', 'B', 'C') or metadata.get('stage2_group') != group:
+        if group not in ('A', 'B', 'C', 'D') or metadata.get('stage2_group') != group:
             raise ValueError('Stage-2 checkpoint group mismatch with --group/sidecar')
         if physical.get('profile') != 'stage1_100hz_identified' or metadata['identification_sha256'] is None:
             raise ValueError('Stage-2 replay requires the identified 100 Hz profile')

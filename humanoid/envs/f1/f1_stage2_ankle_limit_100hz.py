@@ -16,6 +16,7 @@ from math import isclose
 import torch
 
 from humanoid.f1_ankle_limit import load_ankle_workspace
+from humanoid.f1_step_events import StepEventStats, StepEventTracker
 from humanoid.f1_contract import CONFIG_ROOT, ROBOT_CONTRACT, nonnegative
 from .f1_identified_forward_progress_100hz import (
     PROFILE,
@@ -34,8 +35,17 @@ GROUP_EXPERIMENT_NAME = {
     'A': 'f1_walk_stage2_100hz_ankle_limit_A',
     'B': 'f1_walk_stage2_100hz_ankle_limit_B',
     'C': 'f1_walk_stage2_100hz_low_lift_penalty',
+    'D': 'f1_walk_stage2_100hz_low_lift_v2',
 }
 GROUPS = tuple(GROUP_EXPERIMENT_NAME)
+BUDGET_BY_GROUP = {'A': 2500, 'B': 2500, 'C': 2500, 'D': 1500}
+# Group D recalibration (owner 2026-12-05): reward terms are multiplied by dt and
+# logged per episode second, so the old -0.10 gave ~0.0016/s. A replay carries
+# 1.60 m/s of accumulated lift above 4 cm (footfall events: 2.8/s, chatter 0.1-0.4
+# events/s, early touchdowns 0.1-0.3 events/s); these scales give ~0.16/s
+# (30% of ref_joint_pos) and ~0.02-0.04/s for contact timing.
+HIGH_LIFT_PENALTY_SCALE_V2 = -10.0
+CONTACT_TIMING_PENALTY_SCALE = -0.10
 # Group C: continuous swing-phase penalty above this lift (m). Calibrated on the
 # group A replay: with the accumulated feet_height metric, A carries 1.60 m/s of
 # excess above 0.04 m (both feet). Scale -0.10 gives ~0.16/s, about 30 % of the
@@ -107,6 +117,25 @@ class F1Stage2LowLiftPenaltyCfg(F1Stage2AnkleLimitACfg):
             high_lift_penalty = HIGH_LIFT_PENALTY_SCALE
 
 
+class F1Stage2LowLiftV2Cfg(F1Stage2AnkleLimitACfg):
+    """Group D (new C): A + 2-4 cm clearance window + calibrated continuous
+    high-lift penalty + contact-timing penalties driven by the shared step-event
+    definition (chatter and early touchdowns). 1500 updates from r14_6000."""
+
+    class env(F1Stage2AnkleLimitACfg.env):
+        stage2_group = 'D'
+        step_event_tracking = True
+
+    class rewards(F1Stage2AnkleLimitACfg.rewards):
+        target_feet_height = 0.02
+        target_feet_height_max = 0.04
+        high_lift_threshold = HIGH_LIFT_THRESHOLD_M
+
+        class scales(F1Stage2AnkleLimitACfg.rewards.scales):
+            high_lift_penalty = HIGH_LIFT_PENALTY_SCALE_V2
+            contact_timing_penalty = CONTACT_TIMING_PENALTY_SCALE
+
+
 class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
     """Forward-progress task with the ankle workspace limiter in front of the PD target."""
 
@@ -136,6 +165,17 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         self._ankle_cache_epoch = -1
         self._ankle_cache_out = None
         self.ankle_log = []
+        # Shared step-event tracking (group D): one footfall = liftoff -> touchdown
+        # with debounced thresholds; training rewards and Q3 replay share this.
+        self.step_events_enabled = bool(getattr(cfg, 'step_event_tracking', False))
+        if self.step_events_enabled:
+            self.step_tracker = StepEventTracker(self.num_envs, self.device, self.dt)
+            self.step_stats = StepEventStats(self.num_envs, self.device)
+        else:
+            self.step_tracker = None
+            self.step_stats = None
+        self._step_chatter = torch.zeros(self.num_envs, device=self.device)
+        self._step_early = torch.zeros(self.num_envs, device=self.device)
 
     def _ankle_scaled_action_constrain(self, actions_scaled):
         """Clamp the final ankle target before it enters the action delay line.
@@ -203,6 +243,24 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         self._ankle_cache_epoch = epoch
         self._ankle_cache_out = out
         return out
+
+    def _post_refresh_step_hook(self):
+        """Debounced step events for the current policy step (before rewards)."""
+        if self.step_tracker is None:
+            return
+        feet = self.feet_indices
+        force = self.contact_forces[:, feet, 2]
+        foot_xy = self.rigid_state[:, feet, 0:2].to(torch.float64)
+        foot_z = self.rigid_state[:, feet, 2].to(torch.float64)
+        stance = self._get_stance_mask() > 0.5
+        batch = self.step_tracker.update(force, foot_xy, foot_z, stance)
+        self.step_stats.update(batch, self.dt)
+        self._step_chatter = batch.chatter.to(torch.float).sum(dim=1)
+        self._step_early = batch.early_touchdown.to(torch.float).sum(dim=1)
+
+    def _reward_contact_timing_penalty(self):
+        """Group D: penalize chatter contacts and early touchdowns per step."""
+        return self._step_chatter + self._step_early
 
     def _record_ankle_stats(self, projected, unsupported, margin_projected, distance):
         """Accumulate rates/magnitudes per side and gait phase on the PD-path target."""
@@ -288,8 +346,15 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
                 deviation = (limited_neutral - neutral_default.to(torch.float64)
                              - neutral_offset.to(torch.float64)).to(self.lag_buffer.dtype)
                 self.lag_buffer[env_ids.unsqueeze(1), ids.unsqueeze(0), :] = deviation[:, :, None]
+        step_episode = {}
+        if self.step_stats is not None:
+            step_episode = {key: value.mean().to(torch.float)
+                            for key, value in self.step_stats.summary(env_ids).items()}
+            self.step_stats.reset(env_ids)
+            self.step_tracker.reset(env_ids)
         if 'episode' in self.extras:
             self.extras['episode'].update(ankle_episode)
+            self.extras['episode'].update(step_episode)
 
     def dump_ankle_log(self, path):
         """Write the evaluation ankle-target trace (env 0) as CSV.
@@ -323,7 +388,8 @@ def stage2_configs(physical, group):
         raise ValueError('Expected the dedicated identified 100 Hz training profile')
     cfg = {'A': F1Stage2AnkleLimitACfg,
            'B': F1Stage2AnkleLimitBCfg,
-           'C': F1Stage2LowLiftPenaltyCfg}[group]()
+           'C': F1Stage2LowLiftPenaltyCfg,
+           'D': F1Stage2LowLiftV2Cfg}[group]()
     ppo = F1TargetSpeedRamp100HzCfgPPO()
     cfg.asset.file = '{LEGGED_GYM_ROOT_DIR}/' + physical['urdf_relative_path']
     groups = {name.split('_', 1)[1] for name in ROBOT_CONTRACT['joint_names']}
@@ -353,7 +419,7 @@ def stage2_configs(physical, group):
     train = physical['training']
     cfg.env.num_envs = train['num_envs']
     ppo.seed = train['seed']
-    ppo.runner.max_iterations = ITERATIONS
+    ppo.runner.max_iterations = BUDGET_BY_GROUP[group]
     ppo.runner.experiment_name = GROUP_EXPERIMENT_NAME[group]
     provenance = map_provenance()
     cfg.env.checkpoint_extra = {
@@ -372,6 +438,10 @@ def stage2_configs(physical, group):
                               cfg.rewards.target_feet_height_max],
         'high_lift': {'threshold_m': getattr(cfg.rewards, 'high_lift_threshold', None),
                       'penalty_scale': getattr(cfg.rewards.scales, 'high_lift_penalty', 0.0)},
+        'contact_timing_penalty_scale': getattr(cfg.rewards.scales, 'contact_timing_penalty', 0.0),
+        'step_event_definition': ('liftoff->touchdown; on 40N/off 5N; min_air 0.05s; '
+                                  'min_stance 0.05s; chatter and early touchdowns reported'),
+        'budget_updates': BUDGET_BY_GROUP[group],
     }
     return cfg, ppo
 
@@ -423,6 +493,11 @@ def assert_only_declared_deltas(r14_cfg, stage2_cfg, stage2_ppo, group, r14_ppo=
         declared |= {'rewards.target_feet_height', 'rewards.target_feet_height_max'}
     if group == 'C':
         declared |= {'rewards.high_lift_threshold', 'rewards.scales.high_lift_penalty'}
+    if group == 'D':
+        declared |= {'rewards.high_lift_threshold', 'rewards.scales.high_lift_penalty',
+                     'rewards.scales.contact_timing_penalty',
+                     'rewards.target_feet_height', 'rewards.target_feet_height_max',
+                     'env.step_event_tracking'}
     undeclared = diff - declared
     if undeclared:
         raise ValueError('Undeclared stage-2 config deltas: ' + ', '.join(sorted(undeclared)))
@@ -431,8 +506,8 @@ def assert_only_declared_deltas(r14_cfg, stage2_cfg, stage2_ppo, group, r14_ppo=
         raise ValueError('Declared stage-2 deltas did not take effect: ' + ', '.join(sorted(missing)))
     if stage2_ppo.runner.experiment_name != GROUP_EXPERIMENT_NAME[group]:
         raise ValueError('Unexpected stage-2 experiment name')
-    if stage2_ppo.runner.max_iterations != ITERATIONS:
-        raise ValueError('Stage-2 budget must stay at the registered 2500 updates')
+    if stage2_ppo.runner.max_iterations != BUDGET_BY_GROUP[group]:
+        raise ValueError('Stage-2 budget must stay at the registered group budget')
     if r14_ppo is not None:
         base_ppo, stage_ppo = {}, {}
         _leaves(r14_ppo, '', base_ppo)

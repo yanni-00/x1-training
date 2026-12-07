@@ -184,6 +184,12 @@ class LeggedRobot(BaseTask):
 
         self._post_physics_step_callback()
 
+        # Optional per-step hook for envs that need refreshed state before rewards
+        # (e.g. the shared step-event tracker). No env defines it otherwise.
+        step_hook = getattr(self, '_post_refresh_step_hook', None)
+        if step_hook is not None:
+            step_hook()
+
         # compute observations, rewards, resets, ...
         self.check_termination()
         self.compute_reward()

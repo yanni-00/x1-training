@@ -27,6 +27,9 @@ import sys
 from pathlib import Path
 
 PROJECTION_TOL = 1e-12
+STEP_EVENT_COLUMNS = ('step_td_l', 'step_td_r', 'step_chatter_l', 'step_chatter_r',
+                      'step_early_l', 'step_early_r', 'step_length_l', 'step_length_r',
+                      'swing_peak_l', 'swing_peak_r')
 ANKLE_TRACE_COLUMNS = (
     'ankle_raw_left_pitch', 'ankle_raw_left_roll',
     'ankle_raw_right_pitch', 'ankle_raw_right_roll',
@@ -64,7 +67,7 @@ def main():
                         help='one or more r14 Q3 protocol files; cases are merged so the '
                              'full registered gate set can be evaluated in one run')
     parser.add_argument('--output', required=True)
-    parser.add_argument('--group', default=None, choices=('A', 'B', 'C'),
+    parser.add_argument('--group', default=None, choices=('A', 'B', 'C', 'D'),
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
     parser.add_argument('--case', default=None, help='comma-separated subset')
@@ -127,6 +130,7 @@ def main():
         TASK,
     )
     from humanoid.algo.ppo.actor_critic_f1_equivariant import ActorCriticF1Equivariant
+    from humanoid.f1_step_events import StepEventStats, StepEventTracker
     from humanoid.f1_ankle_limit import DEFAULT_MAP_DIR, load_ankle_workspace
     from humanoid.utils import get_args
 
@@ -134,7 +138,7 @@ def main():
     path, metadata = verify_checkpoint(checkpoint_path, required_task=TASK,
                                        required_iteration=iteration)
     group = options.group or metadata.get('stage2_group')
-    if group not in ('A', 'B', 'C') or metadata.get('stage2_group') != group:
+    if group not in ('A', 'B', 'C', 'D') or metadata.get('stage2_group') != group:
         raise ValueError('Stage-2 checkpoint group mismatch with --group/sidecar')
     if metadata.get('identification_sha256') is None:
         raise ValueError('Stage-2 replay requires the identified 100 Hz profile')
@@ -299,6 +303,8 @@ def main():
                 env.compute_observations()
                 obs = env.get_observations()
             env.recording = True
+            tracker = StepEventTracker(1, env.device, env.dt)
+            step_stats = StepEventStats(1, env.device)
             duration = sum(s['duration_s'] for s in case['segments'])
             windows = segment_windows(case)
             contact_threshold = float(case.get('_contact_threshold_n', 5.0))
@@ -394,6 +400,8 @@ def main():
                         row[name + '_torque_nm'] = float(torques[index])
                     for column in ANKLE_TRACE_COLUMNS:
                         row.setdefault(column, None)
+                    for column in STEP_EVENT_COLUMNS:
+                        row.setdefault(column, None)
                     if trace is not None:
                         (row['ankle_raw_left_pitch'], row['ankle_raw_left_roll'],
                          row['ankle_raw_right_pitch'], row['ankle_raw_right_roll'],
@@ -405,6 +413,31 @@ def main():
                          row['boundary_actual_left'], row['boundary_actual_right'],
                          row['supports_raw_left'], row['supports_raw_right'],
                          row['supports_pd_left'], row['supports_pd_right']) = trace[1:21]
+                    if step:
+                        stance = env._get_stance_mask() > 0.5
+                        batch = tracker.update(
+                            forces[None, :],
+                            torch.tensor([[[float(foot_x[0]), float(foot_y[0])],
+                                           [float(foot_x[1]), float(foot_y[1])]]],
+                                         dtype=torch.float64, device=env.device),
+                            torch.tensor([[float(foot_z[0]), float(foot_z[1])]],
+                                         dtype=torch.float64, device=env.device),
+                            stance)
+                        step_stats.update(batch, env.dt)
+                        row['step_td_l'] = int(batch.touchdown[0, 0])
+                        row['step_td_r'] = int(batch.touchdown[0, 1])
+                        row['step_chatter_l'] = int(batch.chatter[0, 0])
+                        row['step_chatter_r'] = int(batch.chatter[0, 1])
+                        row['step_early_l'] = int(batch.early_touchdown[0, 0])
+                        row['step_early_r'] = int(batch.early_touchdown[0, 1])
+                        row['step_length_l'] = (float(batch.step_length[0, 0])
+                                                if torch.isfinite(batch.step_length[0, 0]) else None)
+                        row['step_length_r'] = (float(batch.step_length[0, 1])
+                                                if torch.isfinite(batch.step_length[0, 1]) else None)
+                        row['swing_peak_l'] = (float(batch.swing_peak[0, 0])
+                                               if torch.isfinite(batch.swing_peak[0, 0]) else None)
+                        row['swing_peak_r'] = (float(batch.swing_peak[0, 1])
+                                               if torch.isfinite(batch.swing_peak[0, 1]) else None)
                     rows.append(row)
                     if not options.no_video and (step % stride == 0 or env.terminal_event):
                         from isaacgym import gymapi
@@ -457,6 +490,8 @@ def main():
                                'right': sum(r['touchdown_r'] for r in rows)},
                 'liftoffs': {'left': sum(r['liftoff_l'] for r in rows),
                              'right': sum(r['liftoff_r'] for r in rows)},
+                'gait_events': {key: float(value[0])
+                                for key, value in step_stats.summary(torch.tensor([0])).items()},
                 'foot_height_m': {
                     side: {
                         'max': max(r['foot_z_' + side] for r in rows),

@@ -50,7 +50,7 @@ def verify_parent(checkpoint, record):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--group', required=True, choices=('A', 'B', 'C'),
+    parser.add_argument('--group', required=True, choices=('A', 'B', 'C', 'D'),
                         help='A: ankle limiter + penalty; B: A plus 2-4 cm swing window')
     parser.add_argument('--parent-checkpoint',
                         default=str(TRAINING_ROOT / 'assets/warm_start_stage2/model_6000.pt'),
@@ -70,6 +70,7 @@ def main():
     import isaacgym  # noqa: F401
     import torch
     from humanoid.envs.f1.f1_stage2_ankle_limit_100hz import (
+        BUDGET_BY_GROUP,
         ITERATIONS,
         TASK,
         register_stage2_task,
@@ -89,8 +90,9 @@ def main():
         if override is not None and override != train[key]:
             if not (options.smoke_envs and key == 'num_envs' and override == options.smoke_envs):
                 raise ValueError(f'--{key} must match the identified profile ({train[key]})')
-    if args.max_iterations is not None and args.max_iterations != ITERATIONS:
-        raise ValueError(f'--max_iterations must match the registered budget ({ITERATIONS})')
+    budget = BUDGET_BY_GROUP[options.group]
+    if args.max_iterations is not None and args.max_iterations != budget:
+        raise ValueError(f'--max_iterations must match the registered group budget ({budget})')
 
     registry = register_stage2_task(physical, options.group)
     env, cfg = registry.make_env(name=args.task, args=args)
@@ -110,6 +112,8 @@ def main():
           f'feet_window=({cfg.rewards.target_feet_height},{cfg.rewards.target_feet_height_max}) '
           f'high_lift=({getattr(cfg.rewards, "high_lift_threshold", None)},'
           f'{getattr(cfg.rewards.scales, "high_lift_penalty", 0.0)}) '
+          f'contact_timing={getattr(cfg.rewards.scales, "contact_timing_penalty", 0.0)} '
+          f'step_events={getattr(cfg.env, "step_event_tracking", False)} '
           f'delay_action={dr.lag_timesteps_range} delay_feedback={dr.dof_lag_timesteps_range}',
           flush=True)
 
@@ -133,7 +137,7 @@ def main():
     print(f'[F1 stage2] parent verified sha256={record["sha256"]} '
           f'task={record["source_task_id"]} iteration={record["iteration"]}', flush=True)
 
-    iterations = options.smoke_iterations or ITERATIONS
+    iterations = options.smoke_iterations or budget
     print(f'[F1 stage2] training {iterations} updates', flush=True)
     runner.learn(num_learning_iterations=iterations, init_at_random_ep_len=False)
     print('[F1 stage2] done', flush=True)
