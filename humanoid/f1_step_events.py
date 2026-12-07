@@ -66,10 +66,16 @@ class StepEventTracker:
         Returns per-env events for this step.
         """
         self.time += self.dt
-        force = foot_force.to(torch.float64)
-        pos = foot_xy.to(torch.float64)
-        z = foot_z.to(torch.float64)
-        stance = stance_reference.bool()
+
+        def as_tensor(value, dtype):
+            if torch.is_tensor(value):
+                return value.to(dtype=dtype, device=self.device)
+            return torch.as_tensor(value, dtype=dtype, device=self.device)
+
+        force = as_tensor(foot_force, torch.float64)
+        pos = as_tensor(foot_xy, torch.float64)
+        z = as_tensor(foot_z, torch.float64)
+        stance = as_tensor(stance_reference, torch.bool)
 
         # Count each confirmed support sample once; an airborne reset cannot
         # qualify as support. The release sample starts the swing.

@@ -70,6 +70,9 @@ def main():
     parser.add_argument('--group', default=None, choices=('A', 'B', 'C', 'D'),
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
+    parser.add_argument('--recipe', default='stage2', choices=('stage2', 'lift', 'r14'),
+                        help='stage2 = ankle-limiter groups; lift = r18 low-lift recipe; '
+                             'r14 = stage-one reference under the same harness')
     parser.add_argument('--case', default=None, help='comma-separated subset')
     parser.add_argument('--no-video', action='store_true')
     options, native_args = parser.parse_known_args()
@@ -124,24 +127,50 @@ def main():
     import numpy as np
     import torch
     from humanoid.f1_contract import assert_run_admission, verify_checkpoint
-    from humanoid.envs.f1.f1_stage2_ankle_limit_100hz import (
-        F1Stage2AnkleLimit100HzEnv,
-        stage2_configs,
-        TASK,
-    )
     from humanoid.algo.ppo.actor_critic_f1_equivariant import ActorCriticF1Equivariant
     from humanoid.f1_step_events import StepEventStats, StepEventTracker
     from humanoid.f1_ankle_limit import DEFAULT_MAP_DIR, load_ankle_workspace
     from humanoid.utils import get_args
 
     physical = assert_run_admission('evaluation')
-    path, metadata = verify_checkpoint(checkpoint_path, required_task=TASK,
+    from humanoid.envs.f1.f1_stage2_ankle_limit_100hz import TASK as STAGE2_TASK
+    from humanoid.envs.f1.f1_identified_forward_progress_100hz import (
+        identified_configs,
+    )
+    from humanoid.envs.f1.f1_forward_progress_100hz import F1ForwardProgress100HzEnv
+    if options.recipe == 'r14':
+        task_name = 'f1_walk_stage1'
+    else:
+        task_name = STAGE2_TASK
+    path, metadata = verify_checkpoint(checkpoint_path, required_task=task_name,
                                        required_iteration=iteration)
-    group = options.group or metadata.get('stage2_group')
-    if group not in ('A', 'B', 'C', 'D') or metadata.get('stage2_group') != group:
-        raise ValueError('Stage-2 checkpoint group mismatch with --group/sidecar')
     if metadata.get('identification_sha256') is None:
-        raise ValueError('Stage-2 replay requires the identified 100 Hz profile')
+        raise ValueError('Replay requires the identified 100 Hz profile')
+    if options.recipe == 'lift':
+        from humanoid.envs.f1.f1_lowlift_recipe_100hz import (
+            F1LowLiftRecipe100HzEnv,
+            RECIPE,
+            recipe_configs,
+        )
+        if metadata.get('recipe') != RECIPE:
+            raise ValueError('Replay checkpoint is not the low-lift recipe')
+        env_base = F1LowLiftRecipe100HzEnv
+        group = RECIPE
+        cfg, ppo = recipe_configs(physical)
+    elif options.recipe == 'r14':
+        env_base = F1ForwardProgress100HzEnv
+        group = 'r14'
+        cfg, ppo = identified_configs(physical)
+    else:
+        from humanoid.envs.f1.f1_stage2_ankle_limit_100hz import (
+            F1Stage2AnkleLimit100HzEnv,
+            stage2_configs,
+        )
+        env_base = F1Stage2AnkleLimit100HzEnv
+        group = options.group or metadata.get('stage2_group')
+        if group not in ('A', 'B', 'C', 'D') or metadata.get('stage2_group') != group:
+            raise ValueError('Stage-2 checkpoint group mismatch with --group/sidecar')
+        cfg, ppo = stage2_configs(physical, group)
 
     torch.manual_seed(protocol.get('seed', 5))
     np.random.seed(protocol.get('seed', 5))
@@ -151,9 +180,8 @@ def main():
 
     output = Path(options.output)
     output.mkdir(parents=True, exist_ok=True)
-    cfg, ppo = stage2_configs(physical, group)
 
-    class ReplayEnv(F1Stage2AnkleLimit100HzEnv):
+    class ReplayEnv(env_base):
         active_segment = protocol['cases'][0]['segments'][0]
         command_mode = protocol['cases'][0].get('command_mode', 'twist')
         recording = False
@@ -207,13 +235,13 @@ def main():
     cfg.domain_rand.add_ext_force = False
 
     from humanoid.envs import task_registry
-    task_registry.register(TASK, ReplayEnv, cfg, ppo)
+    task_registry.register(task_name, ReplayEnv, cfg, ppo)
     args = get_args()
-    args.task = TASK
+    args.task = task_name
     args.num_envs = 1
     args.headless = True
     args.checkpoint_path = str(path)
-    env, _ = task_registry.make_env(name=TASK, args=args, env_cfg=cfg)
+    env, _ = task_registry.make_env(name=task_name, args=args, env_cfg=cfg)
 
     # Env construction re-applies the identified profile; restore the replay
     # configuration: Q3 play keeps nominal armature/friction (deterministic
@@ -253,7 +281,8 @@ def main():
     policy.eval()
 
     binding = {
-        'task': TASK, 'stage2_group': group, 'lag_mode': options.lag_mode,
+        'task': task_name, 'stage2_group': group, 'recipe': options.recipe,
+        'lag_mode': options.lag_mode,
         'checkpoint': str(path), 'checkpoint_sha256': sha(path),
         'iteration': int(saved['iter']),
         'protocols': protocol['protocol_paths'],
@@ -517,7 +546,10 @@ def main():
 
     metrics = case_metrics(protocol, summaries, all_rows)
     metrics['lag_mode'] = options.lag_mode
-    metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)
+    if options.recipe in ('lift', 'r14'):
+        metrics['ankle_actual_map'] = ankle_metrics_from_actual(all_rows, workspace)
+    else:
+        metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)
     (output / 'metrics.json').write_text(
         json.dumps(metrics, indent=2) + '\n', encoding='utf-8')
     print('[replay] metrics -> ' + str(output / 'metrics.json'), flush=True)
@@ -628,6 +660,66 @@ def case_metrics(protocol, summaries, rows):
                      'stand_zero': stand}
     return {'gates': gates, 'verdict': verdict, 'cold': cold,
             'transitions': transitions, 'cases': summaries, **metrics_extra}
+
+
+ANKLE_ACT_JOINTS = ('left_ankle_pitch_joint', 'left_ankle_roll_joint',
+                    'right_ankle_pitch_joint', 'right_ankle_roll_joint')
+
+
+def ankle_metrics_from_actual(rows, workspace):
+    """Recipe replay: actual ankle angles vs the deployment parallel-map workspace.
+
+    Training runs without the ankle limiter, so the acceptance item is measured
+    on the measured joint angles: frames outside the map, true-boundary margin,
+    and the per-phase split; the forward (vx=0.4) segment is reported separately.
+    """
+    import math
+    import torch
+    traced = [row for row in rows if row.get(ANKLE_ACT_JOINTS[0] + '_act') is not None]
+    if not traced:
+        return {'samples': 0}
+    radians = math.pi / 180.0
+
+    forward = [row for row in traced
+               if round(float(row['raw_cmd_x']), 2) == 0.4
+               and round(float(row['raw_cmd_y']), 2) == 0.0
+               and round(float(row['raw_cmd_yaw']), 2) == 0.0]
+
+    def block(side, subset):
+        if not subset:
+            return {'frames': 0}
+        pitch = ANKLE_ACT_JOINTS[0 if side == 'left' else 2] + '_act'
+        roll = ANKLE_ACT_JOINTS[1 if side == 'left' else 3] + '_act'
+        q = torch.tensor([[float(row[pitch]) * radians, float(row[roll]) * radians]
+                          for row in subset], dtype=torch.float64)
+        supported = workspace.supports(q, side)
+        boundary = workspace.boundary_radius(q, side)
+        margin = boundary - torch.hypot(q[:, 0], q[:, 1])
+        phases = []
+        for row in subset:
+            s = math.sin(2 * math.pi * float(row['phase']))
+            phases.append('stance' if (side == 'left' and s >= 0) or (side == 'right' and s < 0)
+                          else 'swing')
+        stance = torch.tensor([p == 'stance' for p in phases])
+        swing = ~stance
+        out = {'frames': len(subset),
+               'out_of_bound_frames': int((~supported).sum()),
+               'out_of_bound_rate': float((~supported).to(torch.float64).mean()),
+               'margin_min_rad': float(margin.min()),
+               'margin_mean_rad': float(margin.mean()),
+               'stance_frames': int(stance.sum()),
+               'stance_out_of_bound': int((~supported & stance).sum()),
+               'swing_frames': int(swing.sum()),
+               'swing_out_of_bound': int((~supported & swing).sum())}
+        return out
+
+    result = {'samples': len(traced),
+              'definition': 'measured ankle joint angles vs deployment parallel-map workspace '
+                            '(supports() and true boundary along the ray)'}
+    for side in ('left', 'right'):
+        result[side] = block(side, traced)
+        result[side + '_forward_vx04'] = block(side, forward)
+    return result
 
 
 def ankle_metrics(rows, workspace):
