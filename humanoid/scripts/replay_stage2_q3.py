@@ -130,6 +130,9 @@ def main():
     from humanoid.algo.ppo.actor_critic_f1_equivariant import ActorCriticF1Equivariant
     from humanoid.f1_step_events import StepEventStats, StepEventTracker
     from humanoid.f1_ankle_limit import DEFAULT_MAP_DIR, load_ankle_workspace
+    # Import the envs package before humanoid.utils: utils/task_registry imports
+    # envs.base, and the reverse order triggers a circular import.
+    from humanoid.envs import task_registry  # noqa: F401
     from humanoid.utils import get_args
 
     physical = assert_run_admission('evaluation')

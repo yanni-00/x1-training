@@ -80,6 +80,13 @@ class F1LowLiftRecipe100HzEnv(F1ForwardProgress100HzEnv):
         if len(env_ids) == 0:
             return
         import torch
+        # The inherited chain pins the pure-forward target at a constant 0.4 m/s
+        # (F1SagittalTargetEnv); the recipe samples the whole [0.1, 0.4] range.
+        low, high = self.command_ranges['lin_vel_x'][0], self.command_ranges['lin_vel_x'][1]
+        self.commands[env_ids, 0] = (torch.rand(len(env_ids), device=self.device)
+                                     * (high - low) + low)
+        self.commands[env_ids, 1] = 0.0
+        self.commands[env_ids, 2] = 0.0
         vx = self.commands[env_ids, 0]
         vy = self.commands[env_ids, 1]
         wz = self.commands[env_ids, 2]
