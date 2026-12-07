@@ -423,7 +423,9 @@ def main():
                             torch.tensor([[float(foot_z[0]), float(foot_z[1])]],
                                          dtype=torch.float64, device=env.device),
                             stance)
-                        step_stats.update(batch, env.dt)
+                        moving = torch.linalg.vector_norm(env.commands[:, :3], dim=1) > (
+                            env.cfg.commands.stand_com_threshold)
+                        step_stats.update(batch, env.dt, moving)
                         row['step_td_l'] = int(batch.touchdown[0, 0])
                         row['step_td_r'] = int(batch.touchdown[0, 1])
                         row['step_chatter_l'] = int(batch.chatter[0, 0])

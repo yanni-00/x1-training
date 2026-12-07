@@ -8,6 +8,7 @@ Uses the exact tracker the training env and replay use.
 import argparse
 import csv
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def find_csv(base, case):
     return None
 
 
-def run_case(path, dt=0.01, stance_rule='phase'):
+def run_case(path, dt=0.01, stand_threshold=0.05):
     rows = list(csv.DictReader(path.open(encoding='utf-8', newline='')))
     tracker = StepEventTracker(1, 'cpu', dt)
     stats = StepEventStats(1, 'cpu')
@@ -42,15 +43,13 @@ def run_case(path, dt=0.01, stance_rule='phase'):
                             [float(row['foot_x_r']), float(row['foot_y_r'])]]
                            ], dtype=torch.float64)
         z = torch.tensor([[float(row['foot_z_l']), float(row['foot_z_r'])]])
-        if stance_rule == 'phase':
-            phase = float(row['phase'])
-            import math
-            s = math.sin(2 * math.pi * phase)
-            stance = torch.tensor([[s >= 0, s < 0]])
-        else:  # planned stance from the raw command schedule: both feet during stand
-            stance = torch.tensor([[True, False]])
+        s = math.sin(2 * math.pi * float(row['phase']))
+        double_support = abs(s) < 0.1
+        stance = torch.tensor([[s >= 0 or double_support, s < 0 or double_support]])
+        commands = [float(row[key]) for key in ('cmd_x', 'cmd_y', 'cmd_yaw')]
+        moving = torch.tensor([math.hypot(*commands) > stand_threshold])
         batch = tracker.update(force, xy, z, stance)
-        stats.update(batch, dt)
+        stats.update(batch, dt, moving)
         if int(row.get('terminated', 0)):
             break
     summary = stats.summary(torch.tensor([0]))

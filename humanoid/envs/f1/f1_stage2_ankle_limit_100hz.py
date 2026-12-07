@@ -176,6 +176,7 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
             self.step_stats = None
         self._step_chatter = torch.zeros(self.num_envs, device=self.device)
         self._step_early = torch.zeros(self.num_envs, device=self.device)
+        self._swing_height = torch.zeros((self.num_envs, 2), device=self.device)
 
     def _ankle_scaled_action_constrain(self, actions_scaled):
         """Clamp the final ankle target before it enters the action delay line.
@@ -254,13 +255,23 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         foot_z = self.rigid_state[:, feet, 2].to(torch.float64)
         stance = self._get_stance_mask() > 0.5
         batch = self.step_tracker.update(force, foot_xy, foot_z, stance)
-        self.step_stats.update(batch, self.dt)
-        self._step_chatter = batch.chatter.to(torch.float).sum(dim=1)
-        self._step_early = batch.early_touchdown.to(torch.float).sum(dim=1)
+        moving = torch.linalg.vector_norm(self.commands[:, :3], dim=1) > self.cfg.commands.stand_com_threshold
+        self.step_stats.update(batch, self.dt, moving)
+        self._step_chatter = batch.chatter.to(torch.float).sum(dim=1) * moving
+        self._step_early = batch.early_touchdown.to(torch.float).sum(dim=1) * moving
+        self._swing_height = batch.lift_height.to(torch.float) * moving.unsqueeze(-1)
 
     def _reward_contact_timing_penalty(self):
-        """Group D: penalize chatter contacts and early touchdowns per step."""
-        return self._step_chatter + self._step_early
+        """Per-event cost. Cancel the common dt factor for this discrete reward."""
+        return (self._step_chatter + self._step_early) / self.dt
+
+    def _reward_feet_clearance(self):
+        if self.step_tracker is None:
+            return super()._reward_feet_clearance()
+        rewards = self.cfg.rewards
+        height = self._swing_height
+        return ((height > rewards.target_feet_height) &
+                (height < rewards.target_feet_height_max)).sum(dim=1)
 
     def _record_ankle_stats(self, projected, unsupported, margin_projected, distance):
         """Accumulate rates/magnitudes per side and gait phase on the PD-path target."""
@@ -283,15 +294,16 @@ class F1Stage2AnkleLimit100HzEnv(F1ForwardProgress100HzEnv):
         return self.ankle_projection
 
     def _reward_high_lift_penalty(self):
-        """Group C: continuous swing-phase excess above the low-lift threshold.
+        """Penalize excess height using each group's clearance measurement.
 
-        Uses the same accumulated ``feet_height`` buffer as ``_reward_feet_clearance``
-        (which runs earlier: reward functions are processed alphabetically), so the
-        penalty sees exactly the lift the clearance window scores.
+        Group D shares actual liftoff height with its clearance reward. Group C
+        retains the reference-phase calculation for its archived model.
         """
         threshold = getattr(self.cfg.rewards, 'high_lift_threshold', None)
         if threshold is None:
             return torch.zeros(self.num_envs, device=self.device)
+        if self.step_tracker is not None:
+            return (self._swing_height - float(threshold)).clamp_min(0.0).sum(dim=1)
         excess = torch.clamp(self.feet_height - float(threshold), min=0.0)
         swing = 1.0 - self._get_stance_mask()
         return torch.sum(excess * swing, dim=1)
@@ -439,6 +451,7 @@ def stage2_configs(physical, group):
         'high_lift': {'threshold_m': getattr(cfg.rewards, 'high_lift_threshold', None),
                       'penalty_scale': getattr(cfg.rewards.scales, 'high_lift_penalty', 0.0)},
         'contact_timing_penalty_scale': getattr(cfg.rewards.scales, 'contact_timing_penalty', 0.0),
+        'step_event_revision': 2,
         'step_event_definition': ('liftoff->touchdown; on 40N/off 5N; min_air 0.05s; '
                                   'min_stance 0.05s; chatter and early touchdowns reported'),
         'budget_updates': BUDGET_BY_GROUP[group],
