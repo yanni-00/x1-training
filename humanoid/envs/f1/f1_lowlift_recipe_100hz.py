@@ -112,10 +112,11 @@ class F1LowLiftRecipe100HzEnv(F1ForwardProgress100HzEnv):
                      self.cfg.rewards.target_feet_height_max), flush=True)
 
 
-def recipe_configs(physical):
+def recipe_configs(physical, cfg_cls=None, experiment_name=EXPERIMENT_NAME,
+                   iterations=ITERATIONS, extra_recipe=None):
     if physical.get('profile') != PROFILE:
         raise ValueError('Expected the dedicated identified 100 Hz training profile')
-    cfg = F1LowLiftRecipe100HzCfg()
+    cfg = (cfg_cls or F1LowLiftRecipe100HzCfg)()
     ppo = F1TargetSpeedRamp100HzCfgPPO()
     cfg.asset.file = '{LEGGED_GYM_ROOT_DIR}/' + physical['urdf_relative_path']
     groups = {name.split('_', 1)[1] for name in ROBOT_CONTRACT['joint_names']}
@@ -145,10 +146,10 @@ def recipe_configs(physical):
     train = physical['training']
     cfg.env.num_envs = train['num_envs']
     ppo.seed = train['seed']
-    ppo.runner.max_iterations = ITERATIONS
-    ppo.runner.experiment_name = EXPERIMENT_NAME
+    ppo.runner.max_iterations = iterations
+    ppo.runner.experiment_name = experiment_name
     cfg.env.checkpoint_extra = {
-        'recipe': RECIPE,
+        'recipe': getattr(cfg.env, 'recipe', RECIPE),
         'heading_command': False,
         'yaw_hold': False,
         'forward_vx_range': list(FORWARD_VX_RANGE),
@@ -156,8 +157,10 @@ def recipe_configs(physical):
                               cfg.rewards.target_feet_height_max],
         'cycle_time_s': cfg.rewards.cycle_time,
         'ankle_limiter': 'disabled_in_training',
-        'budget_updates': ITERATIONS,
+        'budget_updates': iterations,
     }
+    if extra_recipe:
+        cfg.env.checkpoint_extra.update(extra_recipe)
     return cfg, ppo
 
 

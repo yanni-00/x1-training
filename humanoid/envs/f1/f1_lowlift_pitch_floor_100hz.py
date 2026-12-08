@@ -114,8 +114,10 @@ def assert_pitch_floor_deltas(recipe_cfg, floor_cfg, floor_ppo, recipe_ppo):
     _leaves(floor_ppo, '', b)
     ppo_diff = {k for k in set(a) | set(b) if a.get(k) != b.get(k)}
     allowed = {'runner.experiment_name', 'runner.max_iterations'}
-    if ppo_diff - allowed or allowed - ppo_diff:
+    if ppo_diff - allowed:
         raise ValueError('Unexpected pitch-floor PPO deltas: ' + ', '.join(sorted(ppo_diff)))
+    if 'runner.experiment_name' not in ppo_diff:
+        raise ValueError('Pitch-floor experiment name must differ from the r18 recipe')
     return diff
 
 
