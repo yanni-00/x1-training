@@ -70,9 +70,9 @@ def main():
     parser.add_argument('--group', default=None, choices=('A', 'B', 'C', 'D'),
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
-    parser.add_argument('--recipe', default='stage2', choices=('stage2', 'lift', 'r14', 'lift_scale'),
+    parser.add_argument('--recipe', default='stage2', choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor'),
                         help='stage2 = ankle-limiter groups; lift = r18 low-lift recipe; '
-                             'r14 = stage-one reference; lift_scale = r19 lateral-scale recipe')
+                             'r14 = stage-one reference; lift_scale = r19 lateral-scale; pitch_floor = r20 A')
     parser.add_argument('--case', default=None, help='comma-separated subset')
     parser.add_argument('--no-video', action='store_true')
     options, native_args = parser.parse_known_args()
@@ -164,6 +164,17 @@ def main():
         env_base = F1ForwardProgress100HzEnv
         group = 'r14'
         cfg, ppo = identified_configs(physical)
+    elif options.recipe == 'pitch_floor':
+        from humanoid.envs.f1.f1_lowlift_pitch_floor_100hz import (
+            F1LowLiftPitchFloor100HzEnv,
+            RECIPE as FLOOR_RECIPE,
+            pitch_floor_configs,
+        )
+        if metadata.get('recipe') != FLOOR_RECIPE:
+            raise ValueError('Replay checkpoint is not the pitch-floor recipe')
+        env_base = F1LowLiftPitchFloor100HzEnv
+        group = FLOOR_RECIPE
+        cfg, ppo = pitch_floor_configs(physical)
     elif options.recipe == 'lift_scale':
         from humanoid.envs.f1.f1_lowlift_lateral_scale_100hz import (
             F1LowLiftLateralScale100HzEnv,
@@ -560,8 +571,10 @@ def main():
 
     metrics = case_metrics(protocol, summaries, all_rows)
     metrics['lag_mode'] = options.lag_mode
-    if options.recipe in ('lift', 'lift_scale', 'r14'):
+    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14'):
         metrics['ankle_actual_map'] = ankle_metrics_from_actual(all_rows, workspace)
+        if options.recipe == 'pitch_floor':
+            metrics['pitch_floor'] = pitch_floor_metrics(all_rows, workspace)
     else:
         metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)
     (output / 'metrics.json').write_text(
@@ -733,6 +746,53 @@ def ankle_metrics_from_actual(rows, workspace):
     for side in ('left', 'right'):
         result[side] = block(side, traced)
         result[side + '_forward_vx04'] = block(side, forward)
+    return result
+
+
+def pitch_floor_metrics(rows, workspace):
+    """r20 A: measured ankle pitch floor statistics on the pure-forward segment."""
+    import math
+    import torch
+    traced = [row for row in rows if row.get(ANKLE_ACT_JOINTS[0] + '_act') is not None]
+    if not traced:
+        return {'samples': 0}
+    radians = math.pi / 180.0
+    forward = [row for row in traced
+               if round(float(row['raw_cmd_x']), 2) == 0.4
+               and round(float(row['raw_cmd_y']), 2) == 0.0
+               and round(float(row['raw_cmd_yaw']), 2) == 0.0]
+    result = {'samples': len(traced), 'forward_frames': len(forward),
+              'definition': 'measured ankle pitch vs -0.40 rad floor and the true '
+                            'parallel-map boundary, pure-forward vx=0.4 segment'}
+    for side in ('left', 'right'):
+        pitch_col = (ANKLE_ACT_JOINTS[0] if side == 'left' else ANKLE_ACT_JOINTS[2]) + '_act'
+        roll_col = (ANKLE_ACT_JOINTS[1] if side == 'left' else ANKLE_ACT_JOINTS[3]) + '_act'
+        pitch = torch.tensor([float(row[pitch_col]) * radians for row in forward],
+                             dtype=torch.float64)
+        q = torch.tensor([[float(row[pitch_col]) * radians, float(row[roll_col]) * radians]
+                          for row in forward], dtype=torch.float64)
+        phases = []
+        for row in forward:
+            s = math.sin(2 * math.pi * float(row['phase']))
+            phases.append('stance' if (side == 'left' and s >= 0) or
+                          (side == 'right' and s < 0) else 'swing')
+        stance = torch.tensor([p == 'stance' for p in phases])
+        supported = workspace.supports(q, side)
+        margin = workspace.boundary_radius(q, side) - torch.hypot(q[:, 0], q[:, 1])
+        below = pitch < -0.40
+        excess = (-0.40 - pitch).clamp_min(0.0)
+        result[side] = {
+            'frames': len(forward),
+            'min_pitch_rad': float(pitch.min()) if len(pitch) else None,
+            'frames_below_floor': int(below.sum()),
+            'share_below_floor': float(below.to(torch.float64).mean()) if len(pitch) else None,
+            'max_excess_rad': float(excess.max()) if len(excess) else None,
+            'stance_below': int((below & stance).sum()),
+            'swing_below': int((below & ~stance).sum()),
+            'map_out_of_bound_frames': int((~supported).sum()),
+            'map_margin_min_rad': float(margin.min()) if len(margin) else None,
+            'map_margin_mean_rad': float(margin.mean()) if len(margin) else None,
+        }
     return result
 
 
