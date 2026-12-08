@@ -267,6 +267,24 @@ class AnkleWorkspace:
         """Limit both ankles; returns ((N, 2) left, (N, 2) right)."""
         return self.limit(q_left, 'left'), self.limit(q_right, 'right')
 
+    def motor_margin(self, q, side):
+        """Signed distance (rad) from actual ankle pose q to nearest FK table motor edge.
+
+        Single closed-form IK pass (GPU-fast, no bisection). Positive inside the FK
+        motor rectangle; negative if outside table bounds or IK-unreachable.
+        """
+        q = q.to(dtype=self.dtype)
+        finite = torch.isfinite(q).all(dim=-1)
+        safe = torch.where(finite.unsqueeze(-1), q, torch.zeros_like(q))
+        motor, ok_ik = self._inverse_position(side, safe)
+        m_tab = -motor if side == 'left' else motor
+        hi = self.origin + self._last * self.step
+        d_lo = m_tab - self.origin.unsqueeze(0)
+        d_hi = hi.unsqueeze(0) - m_tab
+        margin = torch.minimum(d_lo, d_hi).amin(dim=-1)
+        valid = finite & ok_ik
+        return torch.where(valid, margin, torch.full_like(margin, -self.joint_limit))
+
 
 def load_ankle_workspace(directory=None, device='cpu', joint_limit_rad=None,
                          margin_rad=None, verify=True):

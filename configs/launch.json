@@ -2,6 +2,6 @@
   "training_enabled": true,
   "evaluation_enabled": true,
   "physical_model": "identified_100hz",
-  "authorization_source": "Owner approved implementing the from-scratch configuration for a Gradmotion handoff. Submission and monitoring are assigned to a separate session.",
-  "reason": "F1 100 Hz r11-derived strategy with identified actuator parameters, added delays and ankle PD torque low-pass."
+  "authorization_source": "Owner approved 2026-12-08 Phase 2 Stage 1 v2 base retrain scaffold in exp_003 (from scratch, 6000 updates).",
+  "reason": "F1 100 Hz Stage 1 v2 base: unclamped q_des, all-mode measured-pose -0.38 rad ankle pitch floor + 0.35 rad parallel motor-margin penalty, shallower level-foot swing reference (-0.20/+0.28/-0.08), real F1 timing (action [2,12] / feedback [0,10] ms + 2 ms ankle rise), and restored DR."
 }

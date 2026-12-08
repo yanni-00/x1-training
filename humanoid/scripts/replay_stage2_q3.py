@@ -70,9 +70,11 @@ def main():
     parser.add_argument('--group', default=None, choices=('A', 'B', 'C', 'D'),
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
-    parser.add_argument('--recipe', default='stage2', choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor'),
+    parser.add_argument('--recipe', default='stage2',
+                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2'),
                         help='stage2 = ankle-limiter groups; lift = r18 low-lift recipe; '
-                             'r14 = stage-one reference; lift_scale = r19 lateral-scale; pitch_floor = r20 A')
+                             'r14 = stage-one reference; lift_scale = r19 lateral-scale; '
+                             'pitch_floor = r20 A; stage1_v2 = exp_003 stage-one v2 base')
     parser.add_argument('--case', default=None, help='comma-separated subset')
     parser.add_argument('--no-video', action='store_true')
     options, native_args = parser.parse_known_args()
@@ -141,7 +143,7 @@ def main():
         identified_configs,
     )
     from humanoid.envs.f1.f1_forward_progress_100hz import F1ForwardProgress100HzEnv
-    if options.recipe == 'r14':
+    if options.recipe in ('r14', 'stage1_v2'):
         task_name = 'f1_walk_stage1'
     else:
         task_name = STAGE2_TASK
@@ -164,6 +166,17 @@ def main():
         env_base = F1ForwardProgress100HzEnv
         group = 'r14'
         cfg, ppo = identified_configs(physical)
+    elif options.recipe == 'stage1_v2':
+        from humanoid.envs.f1.f1_stage1_v2_100hz import (
+            F1Stage1V2Env,
+            RECIPE as STAGE1_V2_RECIPE,
+            stage1_v2_configs,
+        )
+        if metadata.get('recipe') != STAGE1_V2_RECIPE:
+            raise ValueError('Replay checkpoint is not the stage1_v2 recipe')
+        env_base = F1Stage1V2Env
+        group = STAGE1_V2_RECIPE
+        cfg, ppo = stage1_v2_configs(physical)
     elif options.recipe == 'pitch_floor':
         from humanoid.envs.f1.f1_lowlift_pitch_floor_100hz import (
             F1LowLiftPitchFloor100HzEnv,
@@ -326,7 +339,11 @@ def main():
     (output / 'runtime_binding.json').write_text(
         json.dumps(binding, indent=2) + '\n', encoding='utf-8')
 
-    workspace = load_ankle_workspace(DEFAULT_MAP_DIR, device='cpu')
+    workspace = load_ankle_workspace(
+        DEFAULT_MAP_DIR, device='cpu',
+        joint_limit_rad=getattr(cfg.env, 'ankle_limit_joint_limit_rad', None),
+        margin_rad=getattr(cfg.env, 'ankle_limit_margin_rad', None),
+    )
     names = env.dof_names
     radians_to_degrees = 180 / np.pi
     selected = set(options.case.split(',')) if options.case else None

@@ -7,12 +7,15 @@
   "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
   "sources": [
     {
-      "file": "Owner-provided Python parameter table and selections in the F1 100 Hz handoff chat",
+      "file": "辨识交付结果/F1下肢关节参数表.md",
       "fields": [
-        "A_8116 = 197e-6 * 18^2; A_4315 = 25e-6 * 36^2",
-        "ankle pitch armature = 2 * A_4315 * 1.64^2; ankle roll armature = 2 * A_4315 * 1.00^2",
-        "data[].kp, data[].kd, data[].B and data[].Fc; final overrides knee B/Fc 0.45/0.60 and ankle roll Kp/Kd 45/2.3",
-        "ankle PD torque low-pass time constant 0.007 s"
+        "L/R step-identified B and Fc under unfixed hanging test (hip_pitch untested; knee B=1.501/1.503 likely inflated by floating-base swing; hip_yaw B=0.0825 Fc=0.6205 is cleanest A8116 baseline -> widen hip_pitch/roll Fc DR to [0.45,1.45], knee viscous nominal 0.40 DR [0.05,1.50], knee Fc DR [0.25,0.70])"
+      ]
+    },
+    {
+      "file": "辨识交付结果/并联踝惯量网格.csv",
+      "fields": [
+        "F1 parallel ankle reflected inertia grid: pitch 0.1765 (0 deg) -> 0.3271 (-22 deg, 0 roll) -> 0.4501 (-22 deg, 9 deg roll); roll 0.0658 -> 0.1061 -> 0.1566"
       ]
     },
     {
@@ -23,16 +26,16 @@
       ]
     },
     {
-      "file": "4_locomotion-lab_gitlab/experience/success_routes/X1_20260902_参数辨识+低抬脚步态/exp_add_all_parameter_new_urdf_damping_0_reward_v1/humanoid/envs/x1/x1_dh_stand_config.py",
+      "file": "1_deploy_F1_weilai/test_log/20261208/walk_diag_r18_7500_20261208_{152548,153255,153945}_*.csv",
       "fields": [
-        "X1DHStandCfg.sim.dt; X1DHStandCfg.domain_rand.lag_timesteps_range and dof_lag_timesteps_range"
+        "Real F1 1 kHz 303-step ensemble waveform (software LPF OFF): Encos A4315 ankle actuators show ~5 ms pure dead time (k=+1..+5 ms med <= 0.042) + ~2 ms 1st-order rise (k=+6..+9 ms med 0.342->0.733) -> action [2,12] ms / feedback [0,10] ms + ankle delivery tau=2 ms"
       ]
     }
   ],
   "passive_dynamics": {
     "mode": "preserve_urdf",
     "explicit_friction_semantics": "additional_to_urdf",
-    "viscous_conversion": "owner total B minus the 005 URDF viscous damping of 0.05 for each actuated joint"
+    "viscous_conversion": "total B minus the 005 URDF viscous damping of 0.05 for each actuated joint"
   },
   "control": {
     "stiffness": {
@@ -55,17 +58,17 @@
   "action_and_feedback_delay": {
     "physics_step_s": 0.001,
     "action_steps": [
-      5,
-      40
+      2,
+      12
     ],
     "joint_feedback_steps": [
       0,
-      40
+      10
     ]
   },
   "delivery": {
     "enabled": true,
-    "tau_s": 0.007,
+    "tau_s": 0.002,
     "joint_names": [
       "left_ankle_pitch_joint",
       "left_ankle_roll_joint",
@@ -88,99 +91,207 @@
   "joints": {
     "left_hip_pitch_joint": {
       "armature": 0.063828,
-      "coulomb": 1.2195,
+      "coulomb": 0.85,
       "viscous": 0.313,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.0510624,
+        0.0765936
+      ],
+      "coulomb_range": [
+        0.45,
+        1.45
+      ],
+      "viscous_range": [
+        0.04,
+        0.65
+      ]
     },
     "left_hip_roll_joint": {
       "armature": 0.063828,
-      "coulomb": 1.2195,
+      "coulomb": 0.85,
       "viscous": 0.313,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.0510624,
+        0.0765936
+      ],
+      "coulomb_range": [
+        0.45,
+        1.45
+      ],
+      "viscous_range": [
+        0.04,
+        0.65
+      ]
     },
     "left_hip_yaw_joint": {
       "armature": 0.063828,
       "coulomb": 0.6205,
       "viscous": 0.0325,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.0510624,
+        0.0765936
+      ],
+      "coulomb_range": [
+        0.45,
+        0.8
+      ],
+      "viscous_range": [
+        0.02,
+        0.15
+      ]
     },
     "left_knee_pitch_joint": {
       "armature": 0.063828,
-      "coulomb": 0.6,
+      "coulomb": 0.338,
       "viscous": 0.4,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.0510624,
+        0.0765936
+      ],
+      "coulomb_range": [
+        0.25,
+        0.7
+      ],
+      "viscous_range": [
+        0.05,
+        1.5
+      ]
     },
     "left_ankle_pitch_joint": {
       "armature": 0.17428608,
       "coulomb": 0.5427,
       "viscous": 0.6868,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.17,
+        0.42
+      ],
+      "coulomb_range": [
+        0.35,
+        0.75
+      ],
+      "viscous_range": [
+        0.45,
+        0.92
+      ]
     },
     "left_ankle_roll_joint": {
       "armature": 0.0648,
-      "coulomb": 0.3716,
+      "coulomb": 0.37155,
       "viscous": 0.4303,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.052,
+        0.14
+      ],
+      "coulomb_range": [
+        0.3,
+        0.45
+      ],
+      "viscous_range": [
+        0.34,
+        0.52
+      ]
     },
     "right_hip_pitch_joint": {
       "armature": 0.063828,
-      "coulomb": 1.2195,
+      "coulomb": 0.85,
       "viscous": 0.313,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.0510624,
+        0.0765936
+      ],
+      "coulomb_range": [
+        0.45,
+        1.45
+      ],
+      "viscous_range": [
+        0.04,
+        0.65
+      ]
     },
     "right_hip_roll_joint": {
       "armature": 0.063828,
-      "coulomb": 1.2195,
+      "coulomb": 0.85,
       "viscous": 0.313,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.0510624,
+        0.0765936
+      ],
+      "coulomb_range": [
+        0.45,
+        1.45
+      ],
+      "viscous_range": [
+        0.04,
+        0.65
+      ]
     },
     "right_hip_yaw_joint": {
       "armature": 0.063828,
       "coulomb": 0.6205,
       "viscous": 0.0325,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.0510624,
+        0.0765936
+      ],
+      "coulomb_range": [
+        0.45,
+        0.8
+      ],
+      "viscous_range": [
+        0.02,
+        0.15
+      ]
     },
     "right_knee_pitch_joint": {
       "armature": 0.063828,
-      "coulomb": 0.6,
+      "coulomb": 0.338,
       "viscous": 0.4,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.0510624,
+        0.0765936
+      ],
+      "coulomb_range": [
+        0.25,
+        0.7
+      ],
+      "viscous_range": [
+        0.05,
+        1.5
+      ]
     },
     "right_ankle_pitch_joint": {
       "armature": 0.17428608,
       "coulomb": 0.5427,
       "viscous": 0.6868,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.17,
+        0.42
+      ],
+      "coulomb_range": [
+        0.35,
+        0.75
+      ],
+      "viscous_range": [
+        0.45,
+        0.92
+      ]
     },
     "right_ankle_roll_joint": {
       "armature": 0.0648,
-      "coulomb": 0.3716,
+      "coulomb": 0.37155,
       "viscous": 0.4303,
-      "armature_range": null,
-      "coulomb_range": null,
-      "viscous_range": null
+      "armature_range": [
+        0.052,
+        0.14
+      ],
+      "coulomb_range": [
+        0.3,
+        0.45
+      ],
+      "viscous_range": [
+        0.34,
+        0.52
+      ]
     }
   }
 }
