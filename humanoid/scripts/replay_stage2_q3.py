@@ -70,9 +70,9 @@ def main():
     parser.add_argument('--group', default=None, choices=('A', 'B', 'C', 'D'),
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
-    parser.add_argument('--recipe', default='stage2', choices=('stage2', 'lift', 'r14'),
+    parser.add_argument('--recipe', default='stage2', choices=('stage2', 'lift', 'r14', 'lift_scale'),
                         help='stage2 = ankle-limiter groups; lift = r18 low-lift recipe; '
-                             'r14 = stage-one reference under the same harness')
+                             'r14 = stage-one reference; lift_scale = r19 lateral-scale recipe')
     parser.add_argument('--case', default=None, help='comma-separated subset')
     parser.add_argument('--no-video', action='store_true')
     options, native_args = parser.parse_known_args()
@@ -164,6 +164,17 @@ def main():
         env_base = F1ForwardProgress100HzEnv
         group = 'r14'
         cfg, ppo = identified_configs(physical)
+    elif options.recipe == 'lift_scale':
+        from humanoid.envs.f1.f1_lowlift_lateral_scale_100hz import (
+            F1LowLiftLateralScale100HzEnv,
+            RECIPE as SCALE_RECIPE,
+            lateral_scale_configs,
+        )
+        if metadata.get('recipe') != SCALE_RECIPE:
+            raise ValueError('Replay checkpoint is not the lateral-scale recipe')
+        env_base = F1LowLiftLateralScale100HzEnv
+        group = SCALE_RECIPE
+        cfg, ppo = lateral_scale_configs(physical)
     else:
         from humanoid.envs.f1.f1_stage2_ankle_limit_100hz import (
             F1Stage2AnkleLimit100HzEnv,
@@ -549,7 +560,7 @@ def main():
 
     metrics = case_metrics(protocol, summaries, all_rows)
     metrics['lag_mode'] = options.lag_mode
-    if options.recipe in ('lift', 'r14'):
+    if options.recipe in ('lift', 'lift_scale', 'r14'):
         metrics['ankle_actual_map'] = ankle_metrics_from_actual(all_rows, workspace)
     else:
         metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)

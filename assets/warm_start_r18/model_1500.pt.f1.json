@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "robot": "F1-12DOF",
+  "task": "f1_walk_stage2",
+  "goal_revision": "F1-WALK-100HZ-v2",
+  "iteration": 1500,
+  "robot_contract_sha256": "da6bff92888ffc763add98069d3cd8b121eff486ac2d22927a4453cec6c4444e",
+  "identification_sha256": "d79d2c2776d25a0cd9283b975e796178d89a492cc8d722933a3f3d2bae68057d",
+  "checkpoint_sha256": "3764ea7c1b14780388ac76372b24df98733f34571cf42cfba6eb2e9acbd446f0",
+  "parent": {
+    "path": "/home/robot/F1_train/yanni/f1-stage2-r18-20261207/training/assets/warm_start_stage2/model_6000.pt",
+    "sha256": "161226c551f536fd0ee8246469db234c9373d2aa5aeb8c17176b8bb2097eb318",
+    "task": "f1_walk_stage1",
+    "iteration": 6000
+  },
+  "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
+  "recipe": "lowlift_recipe_100hz",
+  "heading_command": false,
+  "yaw_hold": false,
+  "forward_vx_range": [
+    0.1,
+    0.4
+  ],
+  "swing_foot_window": [
+    0.02,
+    0.04
+  ],
+  "cycle_time_s": 0.7,
+  "ankle_limiter": "disabled_in_training",
+  "budget_updates": 1500
+}
