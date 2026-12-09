@@ -1,0 +1,103 @@
+{
+  "schema_version": 1,
+  "robot": "F1-12DOF",
+  "task": "f1_walk_stage1",
+  "goal_revision": "F1-WALK-100HZ-v3",
+  "iteration": 900,
+  "robot_contract_sha256": "da6bff92888ffc763add98069d3cd8b121eff486ac2d22927a4453cec6c4444e",
+  "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+  "checkpoint_sha256": "bedc368888642b0760f502ec72a0adc3b74c1b47ebf01d1683a2442f5499b72f",
+  "parent": null,
+  "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
+  "recipe": "stage1_v2_100hz",
+  "init": "from_scratch",
+  "ankle_limit": {
+    "enabled": true,
+    "joint_limit_rad": 0.523599,
+    "margin_rad": 0.1,
+    "map_revision": "hardware_aligned_20261102",
+    "map_sha256": "4e13f1220bc915fb86f71ffbbcbe633eda27a147aa9e7f26a22841521114ce92",
+    "table_sha256": "1dc30b4ab5c0200a20182c5e7968fb71e3f082ae2474098e18bb91e949bb0d83",
+    "npz_sha256": "37967b5423eb8ae96d657e2eca8a1408e226877ae6724e99ed0e8f8a9a57aca1"
+  },
+  "ankle_limit_penalty_scale": -1.0,
+  "ankle_pitch_soft_lower": {
+    "floor_rad": -0.38,
+    "error_scale_rad": 0.05,
+    "weight": -1.0,
+    "gate": "all_modes",
+    "joints": [
+      "left_ankle_pitch_joint",
+      "right_ankle_pitch_joint"
+    ]
+  },
+  "swing_joint_delta": [
+    -0.2,
+    0.05,
+    -0.11,
+    0.28,
+    -0.08,
+    0.0,
+    -0.2,
+    -0.05,
+    0.11,
+    0.28,
+    -0.08,
+    0.0
+  ],
+  "swing_foot_window": [
+    0.03,
+    0.06
+  ],
+  "cycle_time_s": 0.7,
+  "heading_command": true,
+  "delay_curriculum": true,
+  "delay_segments": [
+    {
+      "name": "s1",
+      "action_ms": [
+        2,
+        4
+      ],
+      "feedback_ms": [
+        0,
+        3
+      ]
+    },
+    {
+      "name": "s2",
+      "action_ms": [
+        2,
+        7
+      ],
+      "feedback_ms": [
+        0,
+        5
+      ]
+    },
+    {
+      "name": "s3",
+      "action_ms": [
+        2,
+        10
+      ],
+      "feedback_ms": [
+        0,
+        8
+      ]
+    },
+    {
+      "name": "s4",
+      "action_ms": [
+        2,
+        12
+      ],
+      "feedback_ms": [
+        0,
+        10
+      ]
+    }
+  ],
+  "budget_updates": 6000,
+  "import_provenance": "Sidecar reconstructed after GM download (model_900 of TASK_20261208_507); GM uploads model_*.pt only. Recipe extras from the same stage1_v2_configs."
+}
