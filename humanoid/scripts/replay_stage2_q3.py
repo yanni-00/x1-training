@@ -588,9 +588,9 @@ def main():
 
     metrics = case_metrics(protocol, summaries, all_rows)
     metrics['lag_mode'] = options.lag_mode
-    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14'):
+    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2'):
         metrics['ankle_actual_map'] = ankle_metrics_from_actual(all_rows, workspace)
-        if options.recipe == 'pitch_floor':
+        if options.recipe in ('pitch_floor', 'stage1_v2'):
             metrics['pitch_floor'] = pitch_floor_metrics(all_rows, workspace)
     else:
         metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)
