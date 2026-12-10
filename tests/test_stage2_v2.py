@@ -3,6 +3,7 @@
 import json
 import math
 import py_compile
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -233,6 +234,18 @@ def test_stage2_v2_config_delta_and_mro():
     print('[PASS] test_stage2_v2_config_delta_and_mro')
 
 
+def test_spec_import_preserves_isaacgym_order():
+    # A fresh process catches torch imports hidden by this suite's own torch import.
+    result = subprocess.run(
+        [sys.executable, '-c',
+         "import sys; import humanoid.f1_stage2_v2_spec; "
+         "assert 'torch' not in sys.modules, 'torch loaded before isaacgym'"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    print('[PASS] test_spec_import_preserves_isaacgym_order')
+
+
 def test_syntax_compile_all_new_and_edited_files():
     targets = [
         ROOT / 'humanoid' / 'f1_stage2_v2_spec.py',
@@ -246,6 +259,7 @@ def test_syntax_compile_all_new_and_edited_files():
 
 
 if __name__ == '__main__':
+    test_spec_import_preserves_isaacgym_order()
     test_yaw_hold_and_raw_stand_gate()
     test_stage2_velocity_progress_bonus_raw_yaw_gating()
     test_staged_parent_checkpoint_and_manifest()

@@ -25,7 +25,6 @@ Aligned to Q3 X1 success route Stage 2 (v5_copy) + F1 parallel ankle hardware co
 """
 
 import math
-import torch
 
 from humanoid.f1_stage1_v2_spec import (
     ANKLE_LIMIT_JOINT_LIMIT_RAD,
@@ -86,11 +85,13 @@ JOINT_SYMMETRY_WEIGHT = 0.0
 
 def wrap_to_pi_torch(angles):
     """Wrap angles in radians to (-pi, pi] without Isaac Gym dependency."""
+    import torch  # lazy: isaacgym must import before torch in the training entry
     return torch.remainder(angles + math.pi, 2.0 * math.pi) - math.pi
 
 
 def compute_stand_command_mask(commands, raw_yaw_cmd, threshold=0.05, yaw_hold=True):
     """Determine stand mask using raw user yaw command so yaw_hold never breaks stand gates."""
+    import torch
     if yaw_hold:
         raw_cmd = torch.stack((commands[:, 0], commands[:, 1], raw_yaw_cmd), dim=1)
     else:
@@ -108,6 +109,7 @@ def compute_yaw_hold_command(
     turn_threshold=YAW_HOLD_TURN_THRESHOLD,
 ):
     """Q3 v5_copy yaw_hold update with edge recentering on turn -> straight transition."""
+    import torch
     turning = torch.abs(raw_yaw_cmd) > float(turn_threshold)
     recenter = (~turning) & prev_turning
     new_anchor = torch.where(recenter, yaw_now, anchor_yaw)
@@ -131,6 +133,7 @@ def stage2_velocity_progress_bonus(
     forward_turn_scale=FORWARD_TURN_PROGRESS_BONUS_SCALE,
 ):
     """Body-velocity progress bonus gated by raw_yaw_cmd so yaw_hold does not demote pure modes."""
+    import torch
     if yaw_hold:
         gated_commands = torch.stack((commands[:, 0], commands[:, 1], raw_yaw_cmd), dim=1)
     else:
