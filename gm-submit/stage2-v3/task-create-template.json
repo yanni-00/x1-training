@@ -1,0 +1,38 @@
+{
+  "taskBaseInfo": {
+    "projectId": "PENDING",
+    "taskType": "1",
+    "trainType": "1",
+    "taskName": "f1-stage2-v3-20261210",
+    "taskDescription": "F1 Stage2 v3 weights-only continuation from TASK_20261210_104 model_2500.pt, cumulative 11500 + 2000 updates. Delay curriculum 500/500/1000 updates, action [5,20]->[5,30]->[5,40] ms; feedback [0,15]->[0,25]->[0,40] ms; ankle torque LPF 7 ms; stand [4,5] s. Retain Stage2 v2 rewards and unclamped PD targets.",
+    "taskTag": [
+      "F1",
+      "stage2",
+      "v3",
+      "100hz",
+      "warmstart",
+      "delay-curriculum"
+    ],
+    "goodsId": "ESKU000001",
+    "goodsBackId": "SKUSL000002",
+    "gpuNum": 1,
+    "imageId": "BJX00000001",
+    "imageVersion": "V000021",
+    "personalDataPath": "",
+    "source": "0"
+  },
+  "taskCodeInfo": {
+    "codeType": "2",
+    "codeUrl": "[{\"codeUrl\": \"https://github.com/yanni-00/x1-training.git\", \"versionType\": \"1\", \"versionName\": \"PENDING_BRANCH\"}]",
+    "commitId": "PENDING_COMMIT",
+    "mainCodeUri": "x1-training/humanoid/scripts/train_stage2_v3_100hz.py",
+    "hparamsPath": null,
+    "isOpen": "1",
+    "startScript": "gm-run x1-training/humanoid/scripts/train_stage2_v3_100hz.py --task f1_walk_stage2 --headless --num_envs 4096 --seed 5 --run_name f1_stage2_v3_100hz",
+    "source": "0"
+  },
+  "runtimeReminderConfig": {
+    "enableRuntimeReminder": false,
+    "reminderDurations": []
+  }
+}
