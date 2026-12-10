@@ -1,0 +1,39 @@
+{
+  "taskBaseInfo": {
+    "projectId": "PENDING",
+    "taskType": "1",
+    "trainType": "1",
+    "taskName": "f1-stage1-v3-route-b-20261210",
+    "taskDescription": "Route B: weights-only warm start from original r11 model_6000.pt (SHA f0303537), +3000 updates, cumulative 9000. Four 750-update delay stages: action [5,15]/[5,25]/[5,35]/[5,40] ms, feedback [0,10]/[0,20]/[0,30]/[0,40] ms. Ankle torque LPF 7 ms throughout. Preserve Stage1 v2 identified dynamics, measured-pose ankle penalties, and unclamped PD targets.",
+    "taskTag": [
+      "F1",
+      "stage1",
+      "v3",
+      "100hz",
+      "route-b",
+      "warmstart",
+      "delay-curriculum"
+    ],
+    "goodsId": "ESKU000001",
+    "goodsBackId": "SKUSL000002",
+    "gpuNum": 1,
+    "imageId": "BJX00000001",
+    "imageVersion": "V000021",
+    "personalDataPath": "",
+    "source": "0"
+  },
+  "taskCodeInfo": {
+    "codeType": "2",
+    "codeUrl": "[{\"codeUrl\": \"https://github.com/yanni-00/x1-training.git\", \"versionType\": \"1\", \"versionName\": \"PENDING_BRANCH\"}]",
+    "commitId": "PENDING_COMMIT",
+    "mainCodeUri": "x1-training/humanoid/scripts/train_stage1_v3_100hz.py",
+    "hparamsPath": null,
+    "isOpen": "1",
+    "startScript": "gm-run x1-training/humanoid/scripts/train_stage1_v3_100hz.py --task f1_walk_stage1 --headless --num_envs 4096 --seed 5 --run_name f1_stage1_v3_100hz",
+    "source": "0"
+  },
+  "runtimeReminderConfig": {
+    "enableRuntimeReminder": false,
+    "reminderDurations": []
+  }
+}

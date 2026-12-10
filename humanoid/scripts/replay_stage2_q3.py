@@ -71,10 +71,11 @@ def main():
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
     parser.add_argument('--recipe', default='stage2',
-                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2', 'stage2_v2', 'stage2_v3'),
+                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3'),
                         help='stage2 = ankle-limiter groups; lift = r18 low-lift recipe; '
                              'r14 = stage-one reference; lift_scale = r19 lateral-scale; '
                              'pitch_floor = r20 A; stage1_v2 = exp_003 stage-one v2 base; '
+                             'stage1_v3 = exp_003 stage-one v3 robust-delay ([5,40]/[0,40] ms + 7 ms LPF); '
                              'stage2_v2 = exp_003 stage-two v2 low-lift continuation; '
                              'stage2_v3 = exp_003 stage-two v3 robust-delay ([5,40]/[0,40] ms + 7 ms LPF)')
     parser.add_argument('--case', default=None, help='comma-separated subset')
@@ -145,7 +146,7 @@ def main():
         identified_configs,
     )
     from humanoid.envs.f1.f1_forward_progress_100hz import F1ForwardProgress100HzEnv
-    if options.recipe in ('r14', 'stage1_v2'):
+    if options.recipe in ('r14', 'stage1_v2', 'stage1_v3'):
         task_name = 'f1_walk_stage1'
     else:
         task_name = STAGE2_TASK
@@ -179,6 +180,17 @@ def main():
         env_base = F1Stage1V2Env
         group = STAGE1_V2_RECIPE
         cfg, ppo = stage1_v2_configs(physical)
+    elif options.recipe == 'stage1_v3':
+        from humanoid.envs.f1.f1_stage1_v3_100hz import (
+            F1Stage1V3Env,
+            RECIPE as STAGE1_V3_RECIPE,
+            stage1_v3_configs,
+        )
+        if metadata.get('recipe') != STAGE1_V3_RECIPE:
+            raise ValueError('Replay checkpoint is not the stage1_v3 recipe')
+        env_base = F1Stage1V3Env
+        group = STAGE1_V3_RECIPE
+        cfg, ppo = stage1_v3_configs(physical)
     elif options.recipe == 'stage2_v2':
         from humanoid.envs.f1.f1_stage2_v2_100hz import (
             F1Stage2V2Env,
@@ -615,9 +627,9 @@ def main():
 
     metrics = case_metrics(protocol, summaries, all_rows)
     metrics['lag_mode'] = options.lag_mode
-    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2', 'stage2_v2', 'stage2_v3'):
+    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3'):
         metrics['ankle_actual_map'] = ankle_metrics_from_actual(all_rows, workspace)
-        if options.recipe in ('pitch_floor', 'stage1_v2', 'stage2_v2', 'stage2_v3'):
+        if options.recipe in ('pitch_floor', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3'):
             metrics['pitch_floor'] = pitch_floor_metrics(all_rows, workspace)
     else:
         metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)
