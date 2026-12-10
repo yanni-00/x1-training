@@ -1,0 +1,38 @@
+{
+  "taskBaseInfo": {
+    "projectId": "PENDING",
+    "taskType": "1",
+    "trainType": "1",
+    "taskName": "f1-stage2-v3-route-b-20261210",
+    "taskDescription": "Route B Stage2: weights-only continuation from completed TASK_20261210_345 model_3000.pt, cumulative 9000 + 2500 = 11500. Direct full action [5,40] ms / feedback [0,40] ms, ankle torque LPF 7 ms. Low-lift [0.02,0.04] m, vx [0.1,0.4], heading off, yaw_hold on, stand [4,5] s, dual measured-pose ankle penalties, unclamped PD targets. Parent must pass final health gate before submission.",
+    "taskTag": [
+      "F1",
+      "stage2",
+      "v3",
+      "route-b",
+      "100hz",
+      "warmstart"
+    ],
+    "goodsId": "ESKU000001",
+    "goodsBackId": "SKUSL000002",
+    "gpuNum": 1,
+    "imageId": "BJX00000001",
+    "imageVersion": "V000021",
+    "personalDataPath": "",
+    "source": "0"
+  },
+  "taskCodeInfo": {
+    "codeType": "2",
+    "codeUrl": "[{\"codeUrl\": \"https://github.com/yanni-00/x1-training.git\", \"versionType\": \"1\", \"versionName\": \"PENDING_BRANCH\"}]",
+    "commitId": "PENDING_COMMIT",
+    "mainCodeUri": "x1-training/humanoid/scripts/train_stage2_v3_route_b_100hz.py",
+    "hparamsPath": null,
+    "isOpen": "1",
+    "startScript": "gm-run x1-training/humanoid/scripts/train_stage2_v3_route_b_100hz.py --task f1_walk_stage2 --headless --num_envs 4096 --seed 5 --run_name f1_stage2_v3_route_b_100hz --parent-checkpoint assets/warm_start_stage2_v3_route_b/model_3000.pt --parent-source-task TASK_20261210_345 --parent-sha256 PENDING_PARENT_SHA256",
+    "source": "0"
+  },
+  "runtimeReminderConfig": {
+    "enableRuntimeReminder": false,
+    "reminderDurations": []
+  }
+}

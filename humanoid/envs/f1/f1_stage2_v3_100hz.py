@@ -26,6 +26,10 @@ from humanoid.f1_stage2_v3_spec import (
     PARENT_ITERATION,
     PROFILE,
     RECIPE,
+    ROUTE_B_EXPERIMENT_NAME,
+    ROUTE_B_ITERATIONS,
+    ROUTE_B_PARENT_CUMULATIVE_ITERATIONS,
+    ROUTE_B_PARENT_ITERATION,
     TASK,
 )
 from .f1_lateral_swing_direction_100hz import POLICY_DT
@@ -63,7 +67,15 @@ class F1Stage2V3Env(F1Stage2V2Env):
         self.cfg.domain_rand.delivery_tau_d = float(DELIVERY_TAU_S)
 
 
-def stage2_v3_configs(physical, delay_curriculum=True, iterations=ITERATIONS):
+def stage2_v3_configs(
+    physical,
+    delay_curriculum=True,
+    iterations=ITERATIONS,
+    experiment_name=EXPERIMENT_NAME,
+    init_tag='warm_start_stage2_v2_11500',
+    parent_iteration=PARENT_ITERATION,
+    parent_cumulative_iterations=PARENT_CUMULATIVE_ITERATIONS,
+):
     """Build Stage 2 v3 env/PPO configs with r18-validated [5,40]/[0,40] ms + 7 ms LPF."""
     if physical.get('profile') != PROFILE:
         raise ValueError('Expected the dedicated identified 100 Hz training profile')
@@ -93,15 +105,15 @@ def stage2_v3_configs(physical, delay_curriculum=True, iterations=ITERATIONS):
     dr.delivery_tau_d = float(DELIVERY_TAU_S)
 
     ppo.runner.max_iterations = iterations
-    ppo.runner.experiment_name = EXPERIMENT_NAME
+    ppo.runner.experiment_name = experiment_name
 
     extra = dict(v2_cfg.env.checkpoint_extra)
     extra.update({
         'recipe': RECIPE,
-        'init': 'warm_start_stage2_v2_11500',
-        'parent_iteration': PARENT_ITERATION,
-        'parent_cumulative_iterations': PARENT_CUMULATIVE_ITERATIONS,
-        'cumulative_updates': PARENT_CUMULATIVE_ITERATIONS + iterations,
+        'init': init_tag,
+        'parent_iteration': int(parent_iteration),
+        'parent_cumulative_iterations': int(parent_cumulative_iterations),
+        'cumulative_updates': int(parent_cumulative_iterations) + iterations,
         'gait_time_range': {k: list(v) for k, v in cfg.commands.gait_time_range.items()},
         'delivery_tau_s_override': float(DELIVERY_TAU_S),
         'final_delay_action_ms': list(FINAL_ACTION_DELAY_MS),
@@ -114,7 +126,13 @@ def stage2_v3_configs(physical, delay_curriculum=True, iterations=ITERATIONS):
     return cfg, ppo
 
 
-def assert_stage2_v3_deltas(v2_cfg, v3_cfg, v3_ppo, expected_iterations=ITERATIONS):
+def assert_stage2_v3_deltas(
+    v2_cfg,
+    v3_cfg,
+    v3_ppo,
+    expected_iterations=ITERATIONS,
+    expected_experiment_name=EXPERIMENT_NAME,
+):
     """Machine gate: Stage 2 v3 may differ from Stage 2 v2 ONLY in phase-margin / stand leaves."""
     base, v3 = {}, {}
     _leaves(v2_cfg, '', base)
@@ -146,7 +164,7 @@ def assert_stage2_v3_deltas(v2_cfg, v3_cfg, v3_ppo, expected_iterations=ITERATIO
         raise ValueError('Stage 2 v3 must NOT clamp policy q_des')
     if v3_cfg.rewards.scales.lateral_swing_direction != 0.0:
         raise ValueError('Stage 2 v3 must keep lateral_swing_direction=0.0')
-    if v3_ppo.runner.experiment_name != EXPERIMENT_NAME:
+    if v3_ppo.runner.experiment_name != expected_experiment_name:
         raise ValueError('Stage 2 v3 must write to its own experiment directory')
     if v3_ppo.runner.max_iterations != expected_iterations:
         raise ValueError('Stage 2 v3 budget mismatch')
@@ -159,6 +177,37 @@ def register_stage2_v3_task(physical, delay_curriculum=True, iterations=ITERATIO
     v2_cfg, _ = stage2_v2_configs(physical, iterations=iterations)
     cfg, ppo = stage2_v3_configs(physical, delay_curriculum=delay_curriculum, iterations=iterations)
     assert_stage2_v3_deltas(v2_cfg, cfg, ppo, expected_iterations=iterations)
+    register_policy_class()
+    task_registry.register(TASK, F1Stage2V3Env, cfg, ppo)
+    return task_registry
+
+
+def stage2_v3_route_b_configs(physical, iterations=ROUTE_B_ITERATIONS):
+    """Build Route B Stage 2 configs: direct full [5,40]/[0,40] ms + 7 ms from Stage 1 v3 9000."""
+    return stage2_v3_configs(
+        physical,
+        delay_curriculum=False,
+        iterations=iterations,
+        experiment_name=ROUTE_B_EXPERIMENT_NAME,
+        init_tag='warm_start_stage1_v3_9000',
+        parent_iteration=ROUTE_B_PARENT_ITERATION,
+        parent_cumulative_iterations=ROUTE_B_PARENT_CUMULATIVE_ITERATIONS,
+    )
+
+
+def register_stage2_v3_route_b_task(physical, iterations=ROUTE_B_ITERATIONS):
+    from humanoid.algo.ppo.actor_critic_f1_equivariant import register_policy_class
+    from humanoid.envs import task_registry
+
+    v2_cfg, _ = stage2_v2_configs(physical, iterations=iterations)
+    cfg, ppo = stage2_v3_route_b_configs(physical, iterations=iterations)
+    assert_stage2_v3_deltas(
+        v2_cfg,
+        cfg,
+        ppo,
+        expected_iterations=iterations,
+        expected_experiment_name=ROUTE_B_EXPERIMENT_NAME,
+    )
     register_policy_class()
     task_registry.register(TASK, F1Stage2V3Env, cfg, ppo)
     return task_registry
