@@ -1,0 +1,21 @@
+{
+  "kind": "stage1_v2_9000_parent_checkpoint",
+  "task": "f1_walk_stage1",
+  "iteration": 3000,
+  "cumulative_iterations": 9000,
+  "source_run": "tare-codex:f1_stage1_v2_ws_r11_3k",
+  "sha256": "d66a22015dae347314a001f13ee61979bbc8a189b91f60ab974c5f0cd7bf4ffc",
+  "sidecar": {
+    "schema_version": 1,
+    "robot": "F1-12DOF",
+    "task": "f1_walk_stage1",
+    "goal_revision": "F1-WALK-100HZ-v3",
+    "recipe": "stage1_v2_100hz",
+    "init": "warm_start_r11",
+    "iteration": 3000,
+    "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+    "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
+    "robot_contract_sha256": "da6bff92888ffc763add98069d3cd8b121eff486ac2d22927a4453cec6c4444e"
+  },
+  "note": "Server Stage 1 v2 warm-start model_3000.pt (r11 model_6000 + 3000 = 9000 cumulative updates; 9/9 play & train lag pass, 0% ankle map OOB). Loaded as weights-only warm-start for Stage 2 v2 low-lift continuation (+2500 updates, rebuilt optimizers, counter reset to 0)."
+}

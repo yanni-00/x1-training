@@ -71,10 +71,11 @@ def main():
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
     parser.add_argument('--recipe', default='stage2',
-                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2'),
+                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2', 'stage2_v2'),
                         help='stage2 = ankle-limiter groups; lift = r18 low-lift recipe; '
                              'r14 = stage-one reference; lift_scale = r19 lateral-scale; '
-                             'pitch_floor = r20 A; stage1_v2 = exp_003 stage-one v2 base')
+                             'pitch_floor = r20 A; stage1_v2 = exp_003 stage-one v2 base; '
+                             'stage2_v2 = exp_003 stage-two v2 low-lift continuation')
     parser.add_argument('--case', default=None, help='comma-separated subset')
     parser.add_argument('--no-video', action='store_true')
     options, native_args = parser.parse_known_args()
@@ -177,6 +178,17 @@ def main():
         env_base = F1Stage1V2Env
         group = STAGE1_V2_RECIPE
         cfg, ppo = stage1_v2_configs(physical)
+    elif options.recipe == 'stage2_v2':
+        from humanoid.envs.f1.f1_stage2_v2_100hz import (
+            F1Stage2V2Env,
+            RECIPE as STAGE2_V2_RECIPE,
+            stage2_v2_configs,
+        )
+        if metadata.get('recipe') != STAGE2_V2_RECIPE:
+            raise ValueError('Replay checkpoint is not the stage2_v2 recipe')
+        env_base = F1Stage2V2Env
+        group = STAGE2_V2_RECIPE
+        cfg, ppo = stage2_v2_configs(physical)
     elif options.recipe == 'pitch_floor':
         from humanoid.envs.f1.f1_lowlift_pitch_floor_100hz import (
             F1LowLiftPitchFloor100HzEnv,
@@ -234,6 +246,8 @@ def main():
             self.commands[:, 3] = self.active_segment.get('heading', 0.0)
             if self.command_mode == 'twist':
                 self.commands[:, 2] = self.active_segment['wz']
+            if hasattr(self, 'raw_yaw_cmd'):
+                self.raw_yaw_cmd[:] = self.commands[:, 2]
 
         def _reset_dofs(self, env_ids):
             self.dof_pos[env_ids] = self.default_dof_pos
@@ -263,6 +277,7 @@ def main():
     cfg.env.nominal_identification = True
     cfg.env.episode_length_s = max_duration + 1 / protocol['policy_hz']
     cfg.commands.heading_command = ReplayEnv.command_mode == 'heading'
+    cfg.commands.yaw_hold = False
     cfg.noise.add_noise = False
     cfg.terrain.mesh_type = 'plane'
     cfg.terrain.curriculum = False
@@ -588,9 +603,9 @@ def main():
 
     metrics = case_metrics(protocol, summaries, all_rows)
     metrics['lag_mode'] = options.lag_mode
-    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2'):
+    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2', 'stage2_v2'):
         metrics['ankle_actual_map'] = ankle_metrics_from_actual(all_rows, workspace)
-        if options.recipe in ('pitch_floor', 'stage1_v2'):
+        if options.recipe in ('pitch_floor', 'stage1_v2', 'stage2_v2'):
             metrics['pitch_floor'] = pitch_floor_metrics(all_rows, workspace)
     else:
         metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)

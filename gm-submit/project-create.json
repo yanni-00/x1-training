@@ -1,0 +1,4 @@
+{
+ "projectName": "F1-walking-100hz-stage2-v2",
+ "projectDescription": "F1 12DOF 100 Hz Stage 2 v2 low-lift continuation from stage1_v2_9000 model_3000 (server, sha d66a2201) +2500 updates: window 0.02/0.04 m, vx [0.1,0.4], heading off + yaw_hold, symmetric progress bonus fwd1.0/lat0.6/fwd+turn0.5, full identified delay [2,12]/[0,10] ms + 2 ms ankle."
+}
