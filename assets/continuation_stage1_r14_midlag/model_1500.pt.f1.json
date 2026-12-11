@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "robot": "F1-12DOF",
+  "task": "f1_walk_stage1",
+  "goal_revision": "F1-WALK-100HZ-v8-A-midlag",
+  "iteration": 1500,
+  "robot_contract_sha256": "da6bff92888ffc763add98069d3cd8b121eff486ac2d22927a4453cec6c4444e",
+  "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+  "checkpoint_sha256": "486417b8a72c9c4616ba05ee26a6d2c254ca840b2cba0989e63de7dee6f132a5",
+  "parent": {
+    "sha256": "161226c551f536fd0ee8246469db234c9373d2aa5aeb8c17176b8bb2097eb318",
+    "task": "f1_walk_stage1",
+    "iteration": 6000
+  },
+  "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
+  "recipe": "stage1_r14_midlag_100hz",
+  "init": "warm_start_r14_6000",
+  "lateral_swing_direction_weight": 0.0,
+  "velocity_progress_bonus": {
+    "pure_forward": 1.5,
+    "pure_lateral": 1.0,
+    "forward_turn": 0.5
+  },
+  "sagittal_sampling": "continuous_lin_vel_x_range",
+  "lin_vel_x_range": [
+    -0.4,
+    1.2
+  ],
+  "ankle_target_limiter": "disabled_in_training_and_deploy",
+  "ankle_pitch_soft_lower": {
+    "floor_rad": -0.38,
+    "error_scale_rad": 0.05,
+    "weight": -1.0,
+    "gate": "all_modes",
+    "joints": [
+      "left_ankle_pitch_joint",
+      "right_ankle_pitch_joint"
+    ]
+  },
+  "ankle_motor_margin": {
+    "threshold_rad": 0.35,
+    "error_scale_rad": 0.1,
+    "weight": -1.0,
+    "gate": "all_modes",
+    "map_revision": "hardware_aligned_20261102",
+    "map_sha256": "4e13f1220bc915fb86f71ffbbcbe633eda27a147aa9e7f26a22841521114ce92",
+    "table_sha256": "1dc30b4ab5c0200a20182c5e7968fb71e3f082ae2474098e18bb91e949bb0d83",
+    "npz_sha256": "37967b5423eb8ae96d657e2eca8a1408e226877ae6724e99ed0e8f8a9a57aca1"
+  },
+  "swing_joint_delta": [
+    -0.2,
+    0.05,
+    -0.11,
+    0.28,
+    -0.08,
+    0.0,
+    -0.2,
+    -0.05,
+    0.11,
+    0.28,
+    -0.08,
+    0.0
+  ],
+  "swing_foot_window": [
+    0.03,
+    0.06
+  ],
+  "cycle_time_s": 0.7,
+  "heading_command": true,
+  "delay_curriculum": false,
+  "delay_segments": null,
+  "segment_iterations": null,
+  "budget_updates": 2500,
+  "parent_iteration": 6000,
+  "parent_sha256": "161226c551f536fd0ee8246469db234c9373d2aa5aeb8c17176b8bb2097eb318",
+  "cumulative_updates": 8500,
+  "nominal_identification": true,
+  "final_delay_action_ms": [
+    5,
+    25
+  ],
+  "final_delay_feedback_ms": [
+    0,
+    25
+  ],
+  "delivery_tau_s_override": 0.005,
+  "gait_time_range": {
+    "stand": [
+      2,
+      3
+    ],
+    "walk_sagittal": [
+      2,
+      6
+    ],
+    "walk_lateral": [
+      2,
+      3
+    ],
+    "rotate": [
+      2,
+      3
+    ],
+    "walk_omnidirectional": [
+      4,
+      6
+    ]
+  },
+  "monitor_every_updates": 500,
+  "monitor_thresholds": {
+    "action_noise_std_range": [
+      0.13,
+      0.16
+    ],
+    "feet_clearance_min": 0.055,
+    "tracking_lin_vel_target": 0.85,
+    "ankle_pitch_soft_lower_target": -0.15
+  },
+  "acceptance": {
+    "lag_modes": [
+      "play",
+      "train"
+    ],
+    "cases_complete": 9,
+    "forward_vx_min": 0.25,
+    "lateral_and_cold_vy_min": 0.24,
+    "turn_stop_abs_vx_max": 0.05,
+    "step_uniformity": {
+      "forward_window_s": [
+        0.5,
+        10.0
+      ],
+      "relative_dx_deviation_max": 0.25,
+      "dz_min_m": 0.02
+    },
+    "ankle": {
+      "oob_fraction_max": 0.0,
+      "pitch_floor_rad": -0.4,
+      "below_floor_fraction_max": 0.01,
+      "below_floor_fraction_goal": 0.0,
+      "joint_map_margin_min_rad": 0.08
+    },
+    "jacobian": {
+      "stand_abs_d_lap_d_dq_lap": 0.35,
+      "walk_d_lhp_d_gy": 0.4,
+      "stand_impulse_ang_vel_norm": 1.1,
+      "walk_impulse_ang_vel_norm": 1.95
+    },
+    "stand_zero": {
+      "start_time_s": 1.0,
+      "lap_des_pp_max_deg": 2.5,
+      "tau_sd_max_nm": 0.65
+    }
+  },
+  "hedge_track": "A",
+  "reference_recipe": "stage1_r14_ankle_safe_100hz",
+  "yaw_hold": {
+    "enabled": false,
+    "raw_yaw_stand_gate": false
+  },
+  "metadata_provenance": "Reconstructed from pinned segment1 recipe; GM supplies bare .pt",
+  "source_task_id": "TASK_20261211_218",
+  "source_commit": "8e23f1e2fb29551f7d737c6a22ea584b03acf7f8",
+  "segment_start_update": 0,
+  "segment_end_update": 1500
+}
