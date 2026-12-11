@@ -1,0 +1,4 @@
+{
+  "projectName": "F1-r14-stage1-v2-lowdelay",
+  "projectDescription": "Controlled parent substitution: r14_6000 weights with deployed stage1_v2_9000 training configuration. Four 625-update delay stages, final action [2,12]/feedback [0,10] ms, 2 ms ankle torque LPF, Stage1 heading and reward settings; 2500 additional updates, cumulative 8500."
+}
