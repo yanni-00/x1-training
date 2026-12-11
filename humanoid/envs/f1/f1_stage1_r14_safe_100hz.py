@@ -137,10 +137,10 @@ def assert_stage1_r14_safe_values(cfg, ppo, expected_iterations=ITERATIONS):
         raise ValueError('Stage 1 r14 safe spec mismatch at checks ' + str([i for i, ok in enumerate(checks) if not ok]))
 
 
-def assert_nominal_identification(cfg, physical):
+def assert_nominal_identification(cfg, physical, delivery_tau_s=DELIVERY_TAU_S):
     """Validate effective post-construction physical ranges, gains, and ankle LPF."""
     dr = cfg.domain_rand
-    if not cfg.env.nominal_identification or not isclose(dr.delivery_tau_d, DELIVERY_TAU_S):
+    if not cfg.env.nominal_identification or not isclose(dr.delivery_tau_d, delivery_tau_s):
         raise ValueError('Effective nominal flag or ankle LPF mismatch')
     for idx, name in enumerate(ROBOT_CONTRACT['joint_names']):
         ref = physical['joints'][name]
