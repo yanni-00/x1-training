@@ -1,0 +1,37 @@
+{
+  "taskBaseInfo": {
+    "projectId": "PENDING",
+    "taskType": "1",
+    "trainType": "1",
+    "taskName": "f1-stage2-r14-20261211-2500",
+    "taskDescription": "Weights-only continuation from verified r14_6000: 2500 updates (6000 + 2500 = 8500). Direct action [5,40]/feedback [0,40] ms, ankle LPF 7 ms, stand [2,3] s. full identification DR, yaw_hold=True. Dual measured-pose ankle penalties, level-foot reference, unclamped PD targets, lateral_swing_direction=0, velocity progress fwd1/lat0.6/turn0.5.",
+    "taskTag": [
+      "F1",
+      "100hz",
+      "stage2-r14",
+      "warmstart",
+      "ankle-safe"
+    ],
+    "goodsId": "ESKU000001",
+    "goodsBackId": "SKUSL000002",
+    "gpuNum": 1,
+    "imageId": "BJX00000001",
+    "imageVersion": "V000021",
+    "personalDataPath": "",
+    "source": "0"
+  },
+  "taskCodeInfo": {
+    "codeType": "2",
+    "codeUrl": "[{\"codeUrl\": \"https://github.com/yanni-00/x1-training.git\", \"versionType\": \"1\", \"versionName\": \"PENDING_BRANCH\"}]",
+    "commitId": "PENDING_COMMIT",
+    "mainCodeUri": "x1-training/humanoid/scripts/train_stage2_r14_100hz.py",
+    "hparamsPath": null,
+    "isOpen": "1",
+    "startScript": "gm-run x1-training/humanoid/scripts/train_stage2_r14_100hz.py --task f1_walk_stage2 --headless --num_envs 4096 --seed 5 --run_name f1_walk_stage2_r14_100hz --iterations 2500",
+    "source": "0"
+  },
+  "runtimeReminderConfig": {
+    "enableRuntimeReminder": false,
+    "reminderDurations": []
+  }
+}

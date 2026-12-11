@@ -71,13 +71,12 @@ def main():
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
     parser.add_argument('--recipe', default='stage2',
-                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3'),
+                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'),
                         help='stage2 = ankle-limiter groups; lift = r18 low-lift recipe; '
                              'r14 = stage-one reference; lift_scale = r19 lateral-scale; '
-                             'pitch_floor = r20 A; stage1_v2 = exp_003 stage-one v2 base; '
-                             'stage1_v3 = exp_003 stage-one v3 robust-delay ([5,40]/[0,40] ms + 7 ms LPF); '
-                             'stage2_v2 = exp_003 stage-two v2 low-lift continuation; '
-                             'stage2_v3 = exp_003 stage-two v3 robust-delay ([5,40]/[0,40] ms + 7 ms LPF)')
+                             'pitch_floor = r20 A; stage1_v2/v3 = stage-one v2/v3; '
+                             'stage2_v2/v3 = stage-two v2/v3; stage2_r14 = r14_6000 stage-two; '
+                             'r18_ankle_safe = r18_7500 ankle-safe minimal-delta continuation')
     parser.add_argument('--case', default=None, help='comma-separated subset')
     parser.add_argument('--no-video', action='store_true')
     options, native_args = parser.parse_known_args()
@@ -213,6 +212,28 @@ def main():
         env_base = F1Stage2V3Env
         group = STAGE2_V3_RECIPE
         cfg, ppo = stage2_v3_configs(physical)
+    elif options.recipe == 'stage2_r14':
+        from humanoid.envs.f1.f1_stage2_r14_100hz import (
+            F1Stage2R14Env,
+            STAGE2_R14_RECIPE,
+            stage2_r14_configs,
+        )
+        if metadata.get('recipe') != STAGE2_R14_RECIPE:
+            raise ValueError('Replay checkpoint is not the stage2_r14 recipe')
+        env_base = F1Stage2R14Env
+        group = STAGE2_R14_RECIPE
+        cfg, ppo = stage2_r14_configs(physical)
+    elif options.recipe == 'r18_ankle_safe':
+        from humanoid.envs.f1.f1_stage2_r14_100hz import (
+            F1Stage2R14Env,
+            R18_SAFE_RECIPE,
+            r18_ankle_safe_configs,
+        )
+        if metadata.get('recipe') != R18_SAFE_RECIPE:
+            raise ValueError('Replay checkpoint is not the r18_ankle_safe recipe')
+        env_base = F1Stage2R14Env
+        group = R18_SAFE_RECIPE
+        cfg, ppo = r18_ankle_safe_configs(physical)
     elif options.recipe == 'pitch_floor':
         from humanoid.envs.f1.f1_lowlift_pitch_floor_100hz import (
             F1LowLiftPitchFloor100HzEnv,
@@ -627,9 +648,9 @@ def main():
 
     metrics = case_metrics(protocol, summaries, all_rows)
     metrics['lag_mode'] = options.lag_mode
-    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3'):
+    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'):
         metrics['ankle_actual_map'] = ankle_metrics_from_actual(all_rows, workspace)
-        if options.recipe in ('pitch_floor', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3'):
+        if options.recipe in ('pitch_floor', 'stage1_v2', 'stage1_v3', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'):
             metrics['pitch_floor'] = pitch_floor_metrics(all_rows, workspace)
     else:
         metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)

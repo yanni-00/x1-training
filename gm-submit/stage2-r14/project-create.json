@@ -1,0 +1,4 @@
+{
+  "projectName": "F1-100hz-stage2-r14",
+  "projectDescription": "Weights-only continuation from verified r14_6000: 2500 updates (6000 + 2500 = 8500). Direct action [5,40]/feedback [0,40] ms, ankle LPF 7 ms, stand [2,3] s. full identification DR, yaw_hold=True. Dual measured-pose ankle penalties, level-foot reference, unclamped PD targets, lateral_swing_direction=0, velocity progress fwd1/lat0.6/turn0.5."
+}
