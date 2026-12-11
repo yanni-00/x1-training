@@ -65,10 +65,12 @@ def assert_stage2_from_t218_deltas(physical, cfg, ppo):
     return sorted(diff)
 
 
-def assert_stage2_from_t218_values(cfg, ppo):
+def assert_stage2_from_t218_values(cfg, ppo, recipe=RECIPE, goal_revision=GOAL_REVISION,
+                                  experiment_name=EXPERIMENT_NAME,
+                                  action_delay_ms=ACTION_DELAY_MS, feedback_delay_ms=FEEDBACK_DELAY_MS):
     dr = cfg.domain_rand
     checks = [
-        cfg.asset.name == TASK, cfg.env.recipe == RECIPE, cfg.env.goal_revision == GOAL_REVISION,
+        cfg.asset.name == TASK, cfg.env.recipe == recipe, cfg.env.goal_revision == goal_revision,
         cfg.env.nominal_identification is True, cfg.env.ankle_limit_enabled is False,
         not cfg.commands.heading_command and cfg.commands.yaw_hold,
         (cfg.commands.yaw_hold_gain, cfg.commands.yaw_hold_clip, cfg.commands.yaw_hold_turn_threshold) == (1.0, 0.25, 0.15),
@@ -85,12 +87,12 @@ def assert_stage2_from_t218_values(cfg, ppo):
         cfg.rewards.scales.lateral_swing_direction == 0.0 and cfg.rewards.scales.joint_symmetry == 0.0,
         dr.add_lag and dr.add_dof_lag and dr.randomize_lag_timesteps and dr.randomize_dof_lag_timesteps,
         not dr.randomize_lag_timesteps_perstep and not dr.randomize_dof_lag_timesteps_perstep,
-        list(dr.lag_timesteps_range) == list(ACTION_DELAY_MS),
-        list(dr.dof_lag_timesteps_range) == list(FEEDBACK_DELAY_MS),
+        list(dr.lag_timesteps_range) == list(action_delay_ms),
+        list(dr.dof_lag_timesteps_range) == list(feedback_delay_ms),
         dr.enable_delivery and isclose(dr.delivery_tau_d, DELIVERY_TAU_S),
         cfg.env.observation_history_stride == 2 and isclose(cfg.sim.dt * cfg.control.decimation, 0.01),
         ppo.seed == 5 and ppo.runner.policy_class_name == 'ActorCriticF1Equivariant',
-        ppo.runner.max_iterations == ITERATIONS and ppo.runner.experiment_name == EXPERIMENT_NAME,
+        ppo.runner.max_iterations == ITERATIONS and ppo.runner.experiment_name == experiment_name,
         cfg.env.checkpoint_extra['delay_curriculum'] is False,
         cfg.env.checkpoint_extra['parent_sha256'] == PARENT_SHA256,
     ]

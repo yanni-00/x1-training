@@ -39,7 +39,14 @@ def verify_t218_parent(checkpoint, record):
     return path, meta
 
 
-def main():
+def main(variant='lag30'):
+    if variant not in ('lag30', 'lag25'):
+        raise ValueError('Unknown T218 Stage 2 variant')
+    recipe = RECIPE
+    log_tag = 'stage2_from_t218'
+    if variant == 'lag25':
+        from humanoid.f1_stage2_from_t218_lag25_spec import RECIPE as recipe
+        log_tag = 'stage2_from_t218_lag25'
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--parent-checkpoint', default='assets/warm_start_t218/model_1500.pt')
     parser.add_argument('--resume-checkpoint', default=None)
@@ -55,9 +62,14 @@ def main():
 
     import isaacgym  # noqa: F401 -- before torch and all environment imports
     import torch
-    from humanoid.envs.f1.f1_stage2_from_t218_100hz import (
-        assert_stage2_from_t218_values, register_stage2_from_t218_task,
-    )
+    if variant == 'lag25':
+        from humanoid.envs.f1.f1_stage2_from_t218_lag25_100hz import (
+            assert_lag25_values as assert_values, register_stage2_from_t218_lag25_task as register_task,
+        )
+    else:
+        from humanoid.envs.f1.f1_stage2_from_t218_100hz import (
+            assert_stage2_from_t218_values as assert_values, register_stage2_from_t218_task as register_task,
+        )
     from humanoid.envs.f1.f1_stage1_r14_safe_100hz import assert_nominal_identification
     from humanoid.f1_contract import verify_checkpoint
     from humanoid.utils import get_args
@@ -72,17 +84,17 @@ def main():
             raise ValueError('Training contract override rejected: ' + key)
     if args.max_iterations is not None and args.max_iterations != ITERATIONS:
         raise ValueError('Owner-specified Stage 2 budget is 2000 updates')
-    registry = register_stage2_from_t218_task(physical)
+    registry = register_task(physical)
     env, cfg = registry.make_env(name=TASK, args=args)
     assert_nominal_identification(cfg, physical, delivery_tau_s=0.007)
     runner, ppo, _ = registry.make_alg_runner(env=env, name=TASK, args=args)
-    assert_stage2_from_t218_values(cfg, ppo)
+    assert_values(cfg, ppo)
     if env.ankle_map is not None or env.ankle_margin_map is None:
         raise ValueError('Require measured ankle rewards without q_des limiting')
 
     if opts.resume_checkpoint:
         path, meta = verify_checkpoint(resolve_checkpoint_path(opts.resume_checkpoint), required_task=TASK)
-        if meta.get('recipe') != RECIPE or meta.get('parent_sha256') != PARENT_SHA256:
+        if meta.get('recipe') != recipe or meta.get('parent_sha256') != PARENT_SHA256:
             raise ValueError('Resume must be from this exact T218 Stage 2 recipe')
         runner.load(str(path), load_optimizer=True)
         runner.alg.learning_rate = runner.alg.optimizer.param_groups[0]['lr']
@@ -103,8 +115,8 @@ def main():
     runner.parent_checkpoint = {'path': str(parent), 'sha256': PARENT_SHA256,
                                 'task': 'f1_walk_stage1', 'iteration': PARENT_ITERATION,
                                 'source_task_id': 'TASK_20261211_218'}
-    print('[F1 stage2_from_t218] ' + json.dumps({
-        'recipe': RECIPE, 'parent_task': 'TASK_20261211_218', 'parent_sha256': PARENT_SHA256,
+    print('[F1 ' + log_tag + '] ' + json.dumps({
+        'recipe': recipe, 'parent_task': 'TASK_20261211_218', 'parent_sha256': PARENT_SHA256,
         'parent_iteration': PARENT_ITERATION, 'start_iteration': start, 'budget': ITERATIONS,
         'weights_only_warm_start': not bool(opts.resume_checkpoint),
         'num_envs': env.num_envs, 'seed': ppo.seed, 'policy_dt': env.dt,
@@ -124,7 +136,7 @@ def main():
     remaining = min(opts.smoke_iterations or ITERATIONS, max(0, ITERATIONS - start))
     if remaining:
         runner.learn(num_learning_iterations=remaining, init_at_random_ep_len=False)
-    print('[F1 stage2_from_t218] done', flush=True)
+    print('[F1 ' + log_tag + '] done', flush=True)
 
 
 if __name__ == '__main__':
