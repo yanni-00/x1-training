@@ -71,7 +71,7 @@ def main():
                         help='defaults to the checkpoint sidecar stage2_group')
     parser.add_argument('--lag-mode', default='play', choices=('play', 'train'))
     parser.add_argument('--recipe', default='stage2',
-                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2', 'stage1_v3', 'stage1_r14_safe', 'stage1_r14_midlag', 'stage2_r14_nominal_mild', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'),
+                        choices=('stage2', 'lift', 'r14', 'lift_scale', 'pitch_floor', 'stage1_v2', 'stage1_v3', 'stage1_r14_safe', 'stage1_r14_midlag', 'stage2_r14_nominal_mild', 'stage2_from_t218', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'),
                         help='stage2 = ankle-limiter groups; lift = r18 low-lift recipe; '
                              'r14 = stage-one reference; lift_scale = r19 lateral-scale; '
                              'pitch_floor = r20 A; stage1_v2/v3 = stage-one v2/v3; '
@@ -212,6 +212,15 @@ def main():
             raise ValueError('Replay checkpoint does not match the selected r14 hedge recipe')
         env_base = F1Stage1R14MidlagEnv if track == 'A' else F1Stage2R14NominalMildEnv
         cfg, ppo = hedge_configs(physical, track)
+    elif options.recipe == 'stage2_from_t218':
+        from humanoid.envs.f1.f1_stage2_from_t218_100hz import (
+            F1Stage2FromT218Env, RECIPE as T218_RECIPE, stage2_from_t218_configs,
+        )
+        if metadata.get('recipe') != T218_RECIPE:
+            raise ValueError('Replay checkpoint is not the T218 Stage 2 recipe')
+        env_base = F1Stage2FromT218Env
+        group = T218_RECIPE
+        cfg, ppo = stage2_from_t218_configs(physical)
     elif options.recipe == 'stage2_v2':
         from humanoid.envs.f1.f1_stage2_v2_100hz import (
             F1Stage2V2Env,
@@ -670,9 +679,9 @@ def main():
 
     metrics = case_metrics(protocol, summaries, all_rows)
     metrics['lag_mode'] = options.lag_mode
-    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2', 'stage1_v3', 'stage1_r14_safe', 'stage1_r14_midlag', 'stage2_r14_nominal_mild', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'):
+    if options.recipe in ('lift', 'lift_scale', 'pitch_floor', 'r14', 'stage1_v2', 'stage1_v3', 'stage1_r14_safe', 'stage1_r14_midlag', 'stage2_r14_nominal_mild', 'stage2_from_t218', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'):
         metrics['ankle_actual_map'] = ankle_metrics_from_actual(all_rows, workspace)
-        if options.recipe in ('pitch_floor', 'stage1_v2', 'stage1_v3', 'stage1_r14_safe', 'stage1_r14_midlag', 'stage2_r14_nominal_mild', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'):
+        if options.recipe in ('pitch_floor', 'stage1_v2', 'stage1_v3', 'stage1_r14_safe', 'stage1_r14_midlag', 'stage2_r14_nominal_mild', 'stage2_from_t218', 'stage2_v2', 'stage2_v3', 'stage2_r14', 'r18_ankle_safe'):
             metrics['pitch_floor'] = pitch_floor_metrics(all_rows, workspace)
     else:
         metrics['ankle_workspace'] = ankle_metrics(all_rows, workspace)

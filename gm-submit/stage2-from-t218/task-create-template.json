@@ -1,0 +1,37 @@
+{
+  "taskBaseInfo": {
+    "projectId": "PENDING",
+    "taskType": "1",
+    "trainType": "1",
+    "taskName": "f1-stage2-from-t218-mid30-2000",
+    "taskDescription": "T218 model_1500 weights-only -> Stage2 +2000 (cumulative9500). Latest owner override: fixed action[5,30]/feedback[0,30]ms +7ms LPF; nominal identified joints; heading=False yaw_hold=True; vx[0.1,0.4], lift[0.02,0.04], stand[2,3]; fwd1.5/lat0.6/turn0.5; actual ankle penalties -0.5/-0.5; no q_des clamp.",
+    "taskTag": [
+      "F1",
+      "100hz",
+      "stage2-from-t218",
+      "mid30",
+      "nominal"
+    ],
+    "goodsId": "ESKU000001",
+    "goodsBackId": "SKUSL000002",
+    "gpuNum": 1,
+    "imageId": "BJX00000001",
+    "imageVersion": "V000021",
+    "personalDataPath": "",
+    "source": "0"
+  },
+  "taskCodeInfo": {
+    "codeType": "2",
+    "codeUrl": "[{\"codeUrl\": \"https://github.com/yanni-00/x1-training.git\", \"versionType\": \"1\", \"versionName\": \"PENDING_BRANCH\"}]",
+    "commitId": "PENDING_COMMIT",
+    "mainCodeUri": "x1-training/humanoid/scripts/train_stage2_from_t218_100hz.py",
+    "hparamsPath": null,
+    "isOpen": "1",
+    "startScript": "gm-run x1-training/humanoid/scripts/train_stage2_from_t218_100hz.py --task f1_walk_stage2 --headless --num_envs 4096 --seed 5 --run_name stage2_from_t218_mid30_2000",
+    "source": "0"
+  },
+  "runtimeReminderConfig": {
+    "enableRuntimeReminder": false,
+    "reminderDurations": []
+  }
+}
