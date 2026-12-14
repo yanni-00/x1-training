@@ -131,7 +131,8 @@ def evaluate(l,out,part):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument('mode',choices=['check','A','B','eval','export'])
+    parser.add_argument('mode',nargs='?',choices=['check','A','B','eval','export'])
+    parser.add_argument('--mode',dest='mode_flag',choices=['check','A','B','eval','export'])
     parser.add_argument('--out',type=Path)
     parser.add_argument('--settings',type=Path,default=D/'settings.json')
     parser.add_argument('--checkpoint',type=Path)
@@ -143,6 +144,8 @@ def main():
     parser.add_argument('--part',choices=['validation','train'],default='validation')
     parser.add_argument('--unlimited-test',action='store_true')
     a=parser.parse_args()
+    a.mode=a.mode or a.mode_flag
+    if not a.mode:parser.error('mode required')
     torch.set_num_threads(1)
     random.seed(a.seed);np.random.seed(a.seed);torch.manual_seed(a.seed)
     if a.mode!='check' and not a.out:parser.error('--out required')
