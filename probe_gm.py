@@ -65,7 +65,7 @@ def main():
     )
     print(f"[probe] env_keys={env_keys}", flush=True)
 
-    ensure_packages([("scipy", "scipy>=1.11"), ("onnx", "onnx>=1.16"), ("onnxruntime", "onnxruntime>=1.18"), ("onnxscript", "onnxscript>=0.2")])
+    ensure_packages([("mujoco", "mujoco"), ("scipy", "scipy>=1.11"), ("onnx", "onnx>=1.16"), ("onnxruntime", "onnxruntime>=1.18"), ("onnxscript", "onnxscript>=0.2")])
 
     import mujoco
     import torch
