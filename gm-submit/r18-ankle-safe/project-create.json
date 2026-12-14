@@ -1,0 +1,4 @@
+{
+  "projectName": "F1-100hz-r18-ankle-safe",
+  "projectDescription": "Weights-only continuation from verified r18_7500: 2000 updates (7500 + 2000 = 9500). Direct action [5,40]/feedback [0,40] ms, ankle LPF 7 ms, stand [2,3] s. nominal identification center only, yaw_hold=False. Dual measured-pose ankle penalties, level-foot reference, unclamped PD targets, lateral_swing_direction=0, velocity progress fwd1/lat0.6/turn0.5."
+}

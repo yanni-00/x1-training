@@ -1,0 +1,19 @@
+{
+  "kind": "r18_lowlift_recipe_checkpoint",
+  "task": "f1_walk_stage2",
+  "iteration": 1500,
+  "source_experiment": "exp-20261207-002",
+  "source_commit": "6e4c7281b100817e8ed042794fd026ea8ba3a31c",
+  "sha256": "3764ea7c1b14780388ac76372b24df98733f34571cf42cfba6eb2e9acbd446f0",
+  "sidecar": {
+    "schema_version": 1,
+    "task": "f1_walk_stage2",
+    "iteration": 1500,
+    "recipe": "lowlift_recipe_100hz",
+    "goal_revision": "F1-WALK-100HZ-v2",
+    "identification_sha256": "d79d2c2776d25a0cd9283b975e796178d89a492cc8d722933a3f3d2bae68057d",
+    "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
+    "robot_contract_sha256": "da6bff92888ffc763add98069d3cd8b121eff486ac2d22927a4453cec6c4444e"
+  },
+  "note": "r18 low-lift recipe model_1500 (6000+1500=7500 cumulative), used as the weights-only parent of the r19 lateral-scale continuation."
+}

@@ -1,0 +1,38 @@
+{
+ "taskBaseInfo": {
+  "projectId": "PENDING",
+  "taskType": "1",
+  "trainType": "1",
+  "taskName": "f1-stage2-v2-20261210",
+  "taskDescription": "F1 12DOF 100 Hz Stage 2 v2 low-lift continuation from server stage1_v2_9000 model_3000.pt (sha d66a2201) warm-start, +2500 updates, from_scratch optimizers rebuilt. Q3 Stage2 v2 route: feet window 0.02/0.04 m, lin_vel_x [0.1,0.4], heading_command=False + yaw_hold(gain1.0 clip0.25 thr0.15), stand/lat/rot [2,3] omni [4,6] sagittal [2,6], lateral_swing_direction=0.0, symmetric measured-velocity progress bonus fwd=1.0/lat=0.6/fwd+turn=0.5 (raw_yaw_cmd gated), F1 dual ankle constraints (pitch>=-0.38 rad, motor_margin>=0.35), identified DR + full delay action[2,12]/feedback[0,10] ms + 2 ms ankle, ActorCriticF1Equivariant exact L/R mirror.",
+  "taskTag": [
+   "OMA",
+   "F1",
+   "stage2",
+   "v2",
+   "100hz",
+   "warmstart"
+  ],
+  "goodsId": "ESKU000001",
+  "goodsBackId": "SKUSL000002",
+  "gpuNum": 1,
+  "imageId": "BJX00000001",
+  "imageVersion": "V000021",
+  "personalDataPath": "",
+  "source": "0"
+ },
+ "taskCodeInfo": {
+  "codeType": "2",
+  "codeUrl": "[{\"codeUrl\": \"https://github.com/yanni-00/x1-training.git\", \"versionType\": \"1\", \"versionName\": \"PENDING_BRANCH\"}]",
+  "commitId": "PENDING_COMMIT",
+  "mainCodeUri": "x1-training/humanoid/scripts/train_stage2_v2_100hz.py",
+  "hparamsPath": null,
+  "isOpen": "1",
+  "startScript": "gm-run x1-training/humanoid/scripts/train_stage2_v2_100hz.py --task f1_walk_stage2 --headless --num_envs 4096 --seed 5 --run_name f1_stage2_v2_100hz",
+  "source": "0"
+ },
+ "runtimeReminderConfig": {
+  "enableRuntimeReminder": false,
+  "reminderDurations": []
+ }
+}

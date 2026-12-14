@@ -1,0 +1,22 @@
+{
+  "kind": "stage2_v2_11500_parent_checkpoint",
+  "task": "f1_walk_stage2",
+  "iteration": 2500,
+  "cumulative_iterations": 11500,
+  "source_run": "gm:TASK_20261210_104",
+  "sha256": "55192ddafe543183c0a37761ad894448637192a5f3343ed43657500a261b6885",
+  "sidecar": {
+    "schema_version": 1,
+    "robot": "F1-12DOF",
+    "task": "f1_walk_stage2",
+    "goal_revision": "F1-WALK-100HZ-v4",
+    "recipe": "stage2_v2_100hz",
+    "init": "warm_start_stage1_v2_9000",
+    "iteration": 2500,
+    "cumulative_updates": 11500,
+    "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+    "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
+    "robot_contract_sha256": "da6bff92888ffc763add98069d3cd8b121eff486ac2d22927a4453cec6c4444e"
+  },
+  "note": "GM TASK_20261210_104 Stage 2 v2 model_2500.pt (9000 + 2500 = 11500 cumulative updates; low-lift [0.02,0.04], yaw drift -0.02 deg/s, 0% ankle map OOB). Warm-started weights-only into Stage 2 v3 robust-delay continuation (+2000 updates, 3-segment delay ramp to r18 [5,40]/[0,40] ms + 7 ms ankle delivery + stand [4,5] s)."
+}

@@ -1,0 +1,4 @@
+{
+  "projectName": "F1-walking-100hz-stage1-v3",
+  "projectDescription": "Route B: weights-only warm start from original r11 model_6000.pt (SHA f0303537), +3000 updates, cumulative 9000. Four 750-update delay stages: action [5,15]/[5,25]/[5,35]/[5,40] ms, feedback [0,10]/[0,20]/[0,30]/[0,40] ms. Ankle torque LPF 7 ms throughout. Preserve Stage1 v2 identified dynamics, measured-pose ankle penalties, and unclamped PD targets."
+}

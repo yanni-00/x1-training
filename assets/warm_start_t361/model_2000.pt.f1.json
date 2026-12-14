@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "robot": "F1-12DOF",
+  "task": "f1_walk_stage2",
+  "goal_revision": "F1-WALK-100HZ-v9-t218-s2",
+  "iteration": 2000,
+  "recipe": "stage2_from_t218_100hz",
+  "robot_contract_sha256": "da6bff92888ffc763add98069d3cd8b121eff486ac2d22927a4453cec6c4444e",
+  "identification_sha256": "54cc440d241438e094b7b58ccbdd06dd9e3d93c4bc7fdefa2a94089471da3b1b",
+  "urdf_sha256": "70e728a94f63032d9355afcf6fb473640e1235e1122417ffa71a9c066019c710",
+  "parent_sha256": "486417b8a72c9c4616ba05ee26a6d2c254ca840b2cba0989e63de7dee6f132a5",
+  "checkpoint_sha256": "844c3225cc10f099f92538955fc1f48e54a907e9d3694ebbe3b9ce0ffc5f75d9",
+  "cumulative_updates": 9500,
+  "source_task_id": "TASK_20261211_361",
+  "sidecar_provenance": "Reconstructed from exact GM checkpoint SHA and T361 output-train/runtime_binding.json; not a GM-downloaded native sidecar."
+}
