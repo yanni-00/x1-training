@@ -56,6 +56,23 @@ def check(env):
             export(learn.actor,None)
         print('dry check',mt,metrics)
 
+def wm_open_loop(l,ep,steps=(1,4,7,8,16)):
+    # Stage A->B gate: multi-step open-loop prediction error from the clip start.
+    n=min(max(steps),len(ep['s'])-1)
+    if n<1:return {}
+    a=ep['o'][1:1+n,-29:].to(l.dev)
+    t=l.env.process(a)[1]
+    out={};s=ep['s'][0].to(l.dev)[None]
+    with torch.no_grad():
+        for j in range(n):
+            s=l.wm(s,t[j:j+1])
+            if j+1 not in steps:continue
+            p,R,v,w,q,dq=split(s-ep['s'][j+1].to(l.dev)[None])
+            out['wm_step_%d'%(j+1)]=dict(z=abs(p[0,2].item()),
+                tilt=float(torch.rad2deg(torch.acos(R[0,2,2].clamp(-1,1)))),
+                vx=v[0,0].item(),wz=w[0,2].item(),q=float(q.square().mean().sqrt()))
+    return out
+
 def evaluate(l,out,part):
     env=l.env
     cases=references(part)
@@ -72,6 +89,7 @@ def evaluate(l,out,part):
         row=dict(name=name,steps=ep['steps'],failed=ep['failed'],vx=vel[:,0].mean().item(),
                  wz=w[:,2].mean().item(),min_margin=torch.stack(margins).min().item(),
                  supported=torch.stack(valid).all(0).float().mean().item())
+        row.update(wm_open_loop(l,ep))
         if command is not None:
             diff=error(ep['s'][1:],command[:ep['steps']])
             row['mae_vx_vy_wz']=diff.abs().mean(0).tolist()
@@ -161,15 +179,19 @@ def main():
             return evaluate(l,out,a.part)
         start=l.load(a.checkpoint,a.resume) if a.checkpoint else 0
         if not mt:l.collect_teacher()
+        warm=0
         for i in range(start+1,start+a.iterations+1):
-            ep=env.collect(l.actor,mt,opt['exploration'])
+            ep=env.collect(l.actor,mt,opt['exploration'],rsi=mt)
             l.buffer.append(ep)
             fit=l.fit()
             if fit is None:
                 if i==start+a.iterations:raise RuntimeError('No complete WM window')
                 continue
+            if not warm:
+                for _ in range(int(opt.get('wm_warmup',0))):l.fit()
+                warm=1
             metrics=l.policy()
-            line=json.dumps(dict(iteration=i,wm=fit,failed=ep['failed'],length=ep['steps'],**metrics))
+            line=json.dumps(dict(iteration=i,wm=fit,failed=ep['failed'],length=ep['steps'],**metrics,**getattr(l,'wm_terms',{})))
             print(line,flush=True)
             with (out/'metrics.jsonl').open('a',encoding='utf8') as f:f.write(line+'\n')
             if i%10==0 or i==start+a.iterations:l.save(out/'latest.pt',i)

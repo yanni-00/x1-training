@@ -97,10 +97,12 @@ class Plant:
         if any(w.number for w in d.warning) or not np.isfinite(d.qpos).all():raise FloatingPointError('MuJoCo warning or invalid pose')
         return self.state(),forbidden
     @torch.no_grad()
-    def collect(self,actor,mt,noise=0.,clip=None,cmd=None,start=0,teacher=False):
+    def collect(self,actor,mt,noise=0.,clip=None,cmd=None,start=0,teacher=False,rsi=False):
         if mt:
             if clip is None:clip=random.choices(self.clips,[float(r['prob']) for r,_ in self.clips])[0]
             r,ref=clip
+            # RSI for training only: start anywhere that still leaves a usable window.
+            if rsi:start=random.randint(0,max(0,len(ref)-26-32))
             x=ref[start]
             end=len(ref)-26-start
             cmd=torch.zeros(end+1,3)

@@ -62,24 +62,30 @@ class Learner:
         pool=[e for e in self.buffer if e['steps']>=K]
         teachers=[e for e in self.teacher if e['steps']>=K]
         if not pool:return None
-        windows=[]
-        for i in range(self.bs):
-            e=random.choice(teachers if teachers and i%2 else pool)
-            j=random.randint(0,e['steps']-K)
-            windows.append((e['s'][j:j+K+1],e['o'][j+1:j+K+1,-29:]))
-        x,a=map(self.stack,zip(*windows))
-        t=self.env.process(a.flatten(0,1))[1].view_as(a)
-        self.wm.requires_grad_(True)
-        s=x[:,0]
-        loss=0
-        for j in range(K):
-            s=self.wm(s,t[:,j])
-            p,R,v,w,q,dq=split(s-x[:,j+1])
-            loss=loss+(mean2(p)*100+mean2(R.flatten(1))*10+mean2(q)*100+
-                       mean2(v)+mean2(w)+mean2(dq)*.1).mean()/K
-        update(loss,self.opts[1])
-        self.wm.requires_grad_(False)
-        return loss.item()
+        last=None;acc=dict(wm_p=0.,wm_R=0.,wm_q=0.,wm_v=0.,wm_w=0.,wm_dq=0.)
+        for _ in range(int(self.opt.get('wm_updates',1))):
+            windows=[]
+            for i in range(self.bs):
+                e=random.choice(teachers if teachers and i%2 else pool)
+                j=random.randint(0,e['steps']-K)
+                windows.append((e['s'][j:j+K+1],e['o'][j+1:j+K+1,-29:]))
+            x,a=map(self.stack,zip(*windows))
+            t=self.env.process(a.flatten(0,1))[1].view_as(a)
+            self.wm.requires_grad_(True)
+            s=x[:,0]
+            loss=0
+            for j in range(K):
+                s=self.wm(s,t[:,j])
+                p,R,v,w,q,dq=split(s-x[:,j+1])
+                ep=mean2(p)*100;eR=mean2(R.flatten(1))*10;eq=mean2(q)*100
+                loss=loss+(ep+eR+eq+mean2(v)+mean2(w)+mean2(dq)*.1).mean()/K
+                for k,e_ in (('wm_p',ep),('wm_R',eR),('wm_q',eq),('wm_v',mean2(v)),('wm_w',mean2(w)),('wm_dq',mean2(dq)*.1)):
+                    acc[k]+=float(e_.mean())/(K*int(self.opt.get('wm_updates',1)))
+            update(loss,self.opts[1])
+            self.wm.requires_grad_(False)
+            last=loss.item()
+            self.wm_terms=acc
+        return last
     def safety(self,s,raw):
         q,dq=split(s)[-2:]
         lo,hi,speed=self.env.limits
