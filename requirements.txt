@@ -1,0 +1,7 @@
+# Install PyTorch separately for the target CUDA version.
+numpy>=1.26
+scipy>=1.11
+mujoco==3.17.0
+onnx>=1.16
+onnxruntime>=1.18
+onnxscript>=0.2

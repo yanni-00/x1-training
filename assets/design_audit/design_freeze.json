@@ -1,0 +1,964 @@
+{
+  "status": "design_review_only",
+  "ready_to_train": false,
+  "upstream": {
+    "repositories": {
+      "supermimic": {
+        "url": "https://github.com/HybridRobotics/supermimic.git",
+        "commit": "278681ec185fe031a30c63b17cd6ca0eb9102f1b",
+        "tree": "ad532f065cbddb4ea25dbadf9bb9a473e809ce2f",
+        "files": {
+          "pyproject.toml": "131d8a66581d89be27d31175c57f7e3438145934995cbea6a024f1e8e0413a5d",
+          "uv.lock": "3621f95eedb4328adbe1a2481e0cd5ef2e744bca61d31f6d285aa5e0e28de2f2",
+          "src/supermimic/runners/supermimic_runner.py": "04d8a360393ed71c4b44bd0a0865c9f02503458681d874672424eb65b7608737",
+          "src/supermimic/runners/exporter.py": "a72dead0e7574cd87a847e9bd664e5bb0fdd31c4a6db046e19f7819828a16e39",
+          "src/supermimic/representations.py": "d70181bdcd6cccd1a241ac91e32ae234003d751913f8fb0bcc5f9c253779809f",
+          "src/supermimic/tasks/task_spec.py": "1a9935fec21d2cae607754c96aa50b6b8b5820ecdd198dbf1885eae863a8f389",
+          "src/supermimic/tasks/env_cfgs.py": "55efacc59cf50f18ce93e557d38406f5ac9534465fc52b8c9d5eedd4b5781696",
+          "src/supermimic/models.py": "fc5d53851fb604b8e5dce747eccd58d984b5dbf11268510ab61486326c08b965",
+          "src/supermimic/sim_context.py": "f02bf48a675dbebf82e5074d5106d9337995913cc263b98ed2e09747b9c50d38",
+          "src/supermimic/envs/world_model_env.py": "5ee705add8fbed384fea5e49d9cf339af1a6fefc6d08228457f5c6d22749cee3",
+          "src/supermimic/learners/policy_learner.py": "1a1b7eb63bbd301ce9a635972bccc20d5b1b6b669f099b93ea694ba4425064f5",
+          "src/supermimic/learners/wm_learner.py": "1e2d489a607677032d9d90de2511c2e8e1750bd845dcc7966026f23a65842665",
+          "src/supermimic/utils/gencoord_helpers.py": "35e6421b41f517cde75a1d339e79cf84e2577fd035a7b99d7477792ad7cd82a0"
+        }
+      },
+      "mjlab_research": {
+        "url": "https://github.com/HybridRobotics/mjlab_research.git",
+        "commit": "379c55e88b1dec73f93943e524a879b2ebbf45c5",
+        "tree": "72d56af2645313b14c5b01b4f558e253a5989463",
+        "files": {
+          "pyproject.toml": "3b6d2fe8e647c843bef6d42c1defb8e7184fb5634f0387ef4432ed579a69b898",
+          "uv.lock": "d8e5209f9218ea13e04f6b471cc28de055f86cd0e728b33f8c1afb963285e015",
+          "src/mjlab/tasks/tracking/mdp/commands.py": "285474ed23de27128456b64e7263f644be15792dc59f294438ad6c5e421840b6"
+        }
+      }
+    },
+    "defaults": {
+      "representation": "\"gencoord\"",
+      "actor_obs": "\"rep_state\"",
+      "history_length": "1",
+      "dynamics_hidden_dims": "(2048, 2048, 2048)",
+      "actor_hidden_dims": "(2048, 1024, 512, 256)",
+      "critic_hidden_dims": "(256, 128)",
+      "latent_dim": "32",
+      "wm_fit": 8,
+      "policy_rollout": 32,
+      "velocity_window": 25,
+      "K": 10,
+      "stride": 5,
+      "lookahead": 45
+    },
+    "status": "Git objects verified, no runtime or training validation"
+  },
+  "source_lines": {
+    "src/supermimic/models.py": {
+      "sha256": "fc5d53851fb604b8e5dce747eccd58d984b5dbf11268510ab61486326c08b965",
+      "fields": {
+        "154": "ts.name: build_mlp(ts.goal_dim, hidden_dims, output_dim=latent_dim)",
+        "158": "self.decoder = build_mlp("
+      }
+    },
+    "src/supermimic/learners/learner_utils.py": {
+      "sha256": "34964e9aa2c00b57c31f467dd2a84a94ff1fe03e4113fc9aa9db332932c4d994",
+      "fields": {
+        "31": "adam = torch.optim.Adam(",
+        "36": "return [adam, torch.optim.Muon(hidden, lr=lr, adjust_lr_fn=\"match_rms_adamw\")]"
+      }
+    },
+    "src/supermimic/learners/wm_learner.py": {
+      "sha256": "1e2d489a607677032d9d90de2511c2e8e1750bd845dcc7966026f23a65842665",
+      "fields": {
+        "26": "lr: float = 2e-4",
+        "136": "_optimize_step(self.optimizers, loss_state, self._all_params, max_norm=1.0)"
+      }
+    },
+    "src/supermimic/learners/policy_learner.py": {
+      "sha256": "1a1b7eb63bbd301ce9a635972bccc20d5b1b6b669f099b93ea694ba4425064f5",
+      "fields": {
+        "23": "lr: float = 2e-4",
+        "27": "gamma: float = 1.0",
+        "30": "grad_clip_value: float = 0.1  # per-parameter gradient element clipping",
+        "35": "gamma: float = 0.99",
+        "36": "lam: float = 0.95",
+        "196": "self.critic_optimizers, loss, self.critic.parameters(), max_norm=1.0"
+      }
+    },
+    "src/supermimic/sim_context.py": {
+      "sha256": "f02bf48a675dbebf82e5074d5106d9337995913cc263b98ed2e09747b9c50d38",
+      "fields": {
+        "58": "class FootFrictionSpec(SimContextSpec):",
+        "102": "class CoMOffsetSpec(SimContextSpec):",
+        "133": "class EncoderBiasSpec(SimContextSpec):"
+      }
+    }
+  },
+  "assets": {
+    "urdf": "e24c87efdc047976a0c1e96efb4e6f9699fbfb0e1ff932b2fad6c65391c3f0e7",
+    "legacy_id_urdf": "2bba5923828ceaa651059be2ea833b910ea2ab19bbd8ca5dcff5dbb207a18cd2",
+    "legacy_id_status": "pending",
+    "pd_status": "owner_specified_baseline",
+    "npz_files": 49,
+    "joint_count": 29,
+    "npz_xml_index_mismatch": 29,
+    "missing_collision": [
+      "lumbar_yaw_link",
+      "lumbar_roll_link",
+      "lumbar_pitch_link",
+      "left_shoulder_pitch_link",
+      "left_shoulder_roll_link",
+      "left_shoulder_yaw_link",
+      "left_elbow_pitch_link",
+      "left_elbow_yaw_link",
+      "left_wrist_pitch_link",
+      "left_wrist_roll_link",
+      "right_shoulder_pitch_link",
+      "right_shoulder_roll_link",
+      "right_shoulder_yaw_link",
+      "right_elbow_pitch_link",
+      "right_elbow_yaw_link",
+      "right_wrist_pitch_link",
+      "right_wrist_roll_link"
+    ],
+    "ankle_joint_space_J_zero_not_armature": [
+      {
+        "side": "left",
+        "pitch_deg": "0.000000000",
+        "roll_deg": "0.000000000",
+        "status": "valid",
+        "J_pitch_kg_m2": "0.176476645",
+        "J_roll_kg_m2": "0.065828471",
+        "J_cross_kg_m2": "0.000032626"
+      },
+      {
+        "side": "right",
+        "pitch_deg": "0.000000000",
+        "roll_deg": "0.000000000",
+        "status": "valid",
+        "J_pitch_kg_m2": "0.176476645",
+        "J_roll_kg_m2": "0.065828471",
+        "J_cross_kg_m2": "-0.000032626"
+      }
+    ],
+    "by_name": [
+      {
+        "joint": "left_hip_pitch_joint",
+        "urdf_xml_index": 0,
+        "npz_index": 17,
+        "child": "left_hip_pitch",
+        "collisions": 1,
+        "urdf_damping": "0.3",
+        "urdf_friction": "0.5",
+        "candidate_B": 0.363,
+        "candidate_Fc": 1.2195,
+        "passive_source": "hip_roll_proxy",
+        "kp_trial": 65,
+        "kd_trial": 6.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_hip_roll_joint",
+        "urdf_xml_index": 1,
+        "npz_index": 18,
+        "child": "left_hip_roll",
+        "collisions": 1,
+        "urdf_damping": "0.3",
+        "urdf_friction": "0.5",
+        "candidate_B": 0.363,
+        "candidate_Fc": 1.2195,
+        "passive_source": "delivery_mean",
+        "kp_trial": 88,
+        "kd_trial": 6.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_hip_yaw_joint",
+        "urdf_xml_index": 2,
+        "npz_index": 19,
+        "child": "left_hip_yaw",
+        "collisions": 1,
+        "urdf_damping": "0.3",
+        "urdf_friction": "0.5",
+        "candidate_B": 0.0825,
+        "candidate_Fc": 0.6205,
+        "passive_source": "delivery_mean",
+        "kp_trial": 100,
+        "kd_trial": 13,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_knee_pitch_joint",
+        "urdf_xml_index": 3,
+        "npz_index": 20,
+        "child": "left_knee_pitch",
+        "collisions": 1,
+        "urdf_damping": "0.3",
+        "urdf_friction": "0.5",
+        "candidate_B": 1.502,
+        "candidate_Fc": 0.338,
+        "passive_source": "delivery_mean",
+        "kp_trial": 81,
+        "kd_trial": 6.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_ankle_pitch_joint",
+        "urdf_xml_index": 4,
+        "npz_index": 21,
+        "child": "left_ankle_pitch",
+        "collisions": 1,
+        "urdf_damping": "0.1",
+        "urdf_friction": "0.2",
+        "candidate_B": 0.7368,
+        "candidate_Fc": 0.5427,
+        "passive_source": "delivery_mean",
+        "kp_trial": 40,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_ankle_roll_joint",
+        "urdf_xml_index": 5,
+        "npz_index": 22,
+        "child": "left_ankle_roll",
+        "collisions": 1,
+        "urdf_damping": "0.1",
+        "urdf_friction": "0.2",
+        "candidate_B": 0.4803,
+        "candidate_Fc": 0.37155,
+        "passive_source": "delivery_mean",
+        "kp_trial": 100,
+        "kd_trial": 5.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_hip_pitch_joint",
+        "urdf_xml_index": 6,
+        "npz_index": 23,
+        "child": "right_hip_pitch",
+        "collisions": 1,
+        "urdf_damping": "0.3",
+        "urdf_friction": "0.5",
+        "candidate_B": 0.363,
+        "candidate_Fc": 1.2195,
+        "passive_source": "hip_roll_proxy",
+        "kp_trial": 65,
+        "kd_trial": 6.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_hip_roll_joint",
+        "urdf_xml_index": 7,
+        "npz_index": 24,
+        "child": "right_hip_roll",
+        "collisions": 1,
+        "urdf_damping": "0.3",
+        "urdf_friction": "0.5",
+        "candidate_B": 0.363,
+        "candidate_Fc": 1.2195,
+        "passive_source": "delivery_mean",
+        "kp_trial": 88,
+        "kd_trial": 6.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_hip_yaw_joint",
+        "urdf_xml_index": 8,
+        "npz_index": 25,
+        "child": "right_hip_yaw",
+        "collisions": 1,
+        "urdf_damping": "0.3",
+        "urdf_friction": "0.5",
+        "candidate_B": 0.0825,
+        "candidate_Fc": 0.6205,
+        "passive_source": "delivery_mean",
+        "kp_trial": 100,
+        "kd_trial": 13,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_knee_pitch_joint",
+        "urdf_xml_index": 9,
+        "npz_index": 26,
+        "child": "right_knee_pitch",
+        "collisions": 1,
+        "urdf_damping": "0.3",
+        "urdf_friction": "0.5",
+        "candidate_B": 1.502,
+        "candidate_Fc": 0.338,
+        "passive_source": "delivery_mean",
+        "kp_trial": 81,
+        "kd_trial": 6.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_ankle_pitch_joint",
+        "urdf_xml_index": 10,
+        "npz_index": 27,
+        "child": "right_ankle_pitch",
+        "collisions": 1,
+        "urdf_damping": "0.1",
+        "urdf_friction": "0.2",
+        "candidate_B": 0.7368,
+        "candidate_Fc": 0.5427,
+        "passive_source": "delivery_mean",
+        "kp_trial": 40,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_ankle_roll_joint",
+        "urdf_xml_index": 11,
+        "npz_index": 28,
+        "child": "right_ankle_roll",
+        "collisions": 1,
+        "urdf_damping": "0.1",
+        "urdf_friction": "0.2",
+        "candidate_B": 0.4803,
+        "candidate_Fc": 0.37155,
+        "passive_source": "delivery_mean",
+        "kp_trial": 100,
+        "kd_trial": 5.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "lumbar_yaw_joint",
+        "urdf_xml_index": 12,
+        "npz_index": 0,
+        "child": "lumbar_yaw_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 500,
+        "kd_trial": 5,
+        "armature_pending": null
+      },
+      {
+        "joint": "lumbar_roll_joint",
+        "urdf_xml_index": 13,
+        "npz_index": 1,
+        "child": "lumbar_roll_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 500,
+        "kd_trial": 5,
+        "armature_pending": null
+      },
+      {
+        "joint": "lumbar_pitch_joint",
+        "urdf_xml_index": 14,
+        "npz_index": 2,
+        "child": "lumbar_pitch_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 500,
+        "kd_trial": 5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_shoulder_pitch_joint",
+        "urdf_xml_index": 15,
+        "npz_index": 3,
+        "child": "left_shoulder_pitch_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_shoulder_roll_joint",
+        "urdf_xml_index": 16,
+        "npz_index": 4,
+        "child": "left_shoulder_roll_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_shoulder_yaw_joint",
+        "urdf_xml_index": 17,
+        "npz_index": 5,
+        "child": "left_shoulder_yaw_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_elbow_pitch_joint",
+        "urdf_xml_index": 18,
+        "npz_index": 6,
+        "child": "left_elbow_pitch_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_elbow_yaw_joint",
+        "urdf_xml_index": 19,
+        "npz_index": 7,
+        "child": "left_elbow_yaw_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_wrist_pitch_joint",
+        "urdf_xml_index": 20,
+        "npz_index": 8,
+        "child": "left_wrist_pitch_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "left_wrist_roll_joint",
+        "urdf_xml_index": 21,
+        "npz_index": 9,
+        "child": "left_wrist_roll_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_shoulder_pitch_joint",
+        "urdf_xml_index": 22,
+        "npz_index": 10,
+        "child": "right_shoulder_pitch_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_shoulder_roll_joint",
+        "urdf_xml_index": 23,
+        "npz_index": 11,
+        "child": "right_shoulder_roll_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_shoulder_yaw_joint",
+        "urdf_xml_index": 24,
+        "npz_index": 12,
+        "child": "right_shoulder_yaw_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_elbow_pitch_joint",
+        "urdf_xml_index": 25,
+        "npz_index": 13,
+        "child": "right_elbow_pitch_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_elbow_yaw_joint",
+        "urdf_xml_index": 26,
+        "npz_index": 14,
+        "child": "right_elbow_yaw_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_wrist_pitch_joint",
+        "urdf_xml_index": 27,
+        "npz_index": 15,
+        "child": "right_wrist_pitch_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      },
+      {
+        "joint": "right_wrist_roll_joint",
+        "urdf_xml_index": 28,
+        "npz_index": 16,
+        "child": "right_wrist_roll_link",
+        "collisions": 0,
+        "urdf_damping": "1.0",
+        "urdf_friction": null,
+        "candidate_B": null,
+        "candidate_Fc": null,
+        "passive_source": "urdf",
+        "kp_trial": 80,
+        "kd_trial": 1.5,
+        "armature_pending": null
+      }
+    ]
+  },
+  "timing": {
+    "goal_offsets": [
+      0,
+      5,
+      10,
+      15,
+      20,
+      25
+    ],
+    "lookahead_s": 0.5,
+    "shared_ring_slots": 26,
+    "decoder_offsets": [
+      -4,
+      -3,
+      -2,
+      -1,
+      0
+    ],
+    "decoder_span_s": 0.08,
+    "decoder_proprio": 465,
+    "decoder_if_default_latent": 497,
+    "velocity_offsets": [
+      -25,
+      -20,
+      -15,
+      -10,
+      -4,
+      -3,
+      -2,
+      -1,
+      0
+    ],
+    "velocity_span_s": 0.5,
+    "velocity_proprio": 837,
+    "commands": [
+      "vx",
+      "wz"
+    ],
+    "velocity_input": 839,
+    "wm_records": 8,
+    "wm_scored_steps": 7,
+    "wm_span_s": 0.14,
+    "policy_steps": 16,
+    "policy_span_s": 0.32,
+    "wm_open_loop_test_steps": [
+      1,
+      4,
+      7,
+      8,
+      16,
+      24,
+      32
+    ],
+    "wm_open_loop_test_records": [
+      2,
+      5,
+      8,
+      9,
+      17,
+      25,
+      33
+    ]
+  },
+  "fps": 50.0,
+  "command": {
+    "v_min": 0.05,
+    "v_breaks": [
+      0.14,
+      0.3
+    ],
+    "v_max": 0.4,
+    "w_min": 0.08,
+    "w_split": 0.35,
+    "pivot_max": 0.8,
+    "arc_max": 0.6,
+    "hold_s": [
+      4,
+      8
+    ],
+    "episode_s": [
+      16,
+      20
+    ],
+    "ramp_s": [
+      1.5,
+      3
+    ],
+    "ramp_pct": 20,
+    "stationary_reset_pct": 50,
+    "target_pct": {
+      "Z": 15,
+      "S0": 10,
+      "S1": 18,
+      "S2": 12,
+      "P0": 8,
+      "P1": 12,
+      "A": 25
+    }
+  },
+  "reward": {
+    "spec": "reward_audit/README.md",
+    "ema": {
+      "tau_ticks": "8",
+      "tau_s": "0.16",
+      "alpha": "0.1175030974154046",
+      "step_gain_at_H": "0.8646647167633872",
+      "straight_clips": "20",
+      "centers": "2878",
+      "vx_rmse": "0.05015298118652352",
+      "vy_rms": "0.0806733520792467",
+      "wz_rms": "0.13855975957469766",
+      "crossings": "6",
+      "max_lag_ticks": "14",
+      "latest_stop_vs_quiet": "-1",
+      "vx_rmse_reduction_pct": "22.524672439421256",
+      "vy_rms_reduction_pct": "4.381772705676346",
+      "wz_rms_reduction_pct": "19.416921083422856"
+    }
+  },
+  "networks_proposal": {
+    "wm": [
+      2048,
+      2048,
+      2048
+    ],
+    "motion": [
+      512,
+      256
+    ],
+    "velocity": [
+      512,
+      256
+    ],
+    "decoder": [
+      512,
+      256,
+      256
+    ],
+    "critic": [
+      512,
+      256,
+      128
+    ],
+    "latent": 32
+  },
+  "validation": {
+    "split_clips": {
+      "train": 28,
+      "validation": 25,
+      "contrast_train": 28
+    },
+    "candidate_validation_steps": 3250,
+    "outside_upper_or_reverse": 527,
+    "affected": [
+      {
+        "split": "validation",
+        "id": "W062",
+        "group": "起步",
+        "a": 0,
+        "b": 125,
+        "mt_last_state": 99,
+        "mt_transitions": 99,
+        "paired_start": 25,
+        "paired_last_state": 99,
+        "paired_transitions": 74,
+        "outside_upper_or_reverse": 6
+      },
+      {
+        "split": "validation",
+        "id": "W012",
+        "group": "停步",
+        "a": 175,
+        "b": 285,
+        "mt_last_state": 259,
+        "mt_transitions": 84,
+        "paired_start": 200,
+        "paired_last_state": 259,
+        "paired_transitions": 59,
+        "outside_upper_or_reverse": 9
+      },
+      {
+        "split": "validation",
+        "id": "W056",
+        "group": "走转左",
+        "a": 0,
+        "b": 428,
+        "mt_last_state": 402,
+        "mt_transitions": 402,
+        "paired_start": 25,
+        "paired_last_state": 402,
+        "paired_transitions": 377,
+        "outside_upper_or_reverse": 223
+      },
+      {
+        "split": "validation",
+        "id": "W057",
+        "group": "走转右",
+        "a": 0,
+        "b": 360,
+        "mt_last_state": 334,
+        "mt_transitions": 334,
+        "paired_start": 25,
+        "paired_last_state": 334,
+        "paired_transitions": 309,
+        "outside_upper_or_reverse": 190
+      },
+      {
+        "split": "validation",
+        "id": "W093",
+        "group": "近原地左",
+        "a": 0,
+        "b": 119,
+        "mt_last_state": 93,
+        "mt_transitions": 93,
+        "paired_start": 25,
+        "paired_last_state": 93,
+        "paired_transitions": 68,
+        "outside_upper_or_reverse": 11
+      },
+      {
+        "split": "validation",
+        "id": "S095",
+        "group": "转身左",
+        "a": 0,
+        "b": 107,
+        "mt_last_state": 81,
+        "mt_transitions": 81,
+        "paired_start": 25,
+        "paired_last_state": 81,
+        "paired_transitions": 56,
+        "outside_upper_or_reverse": 46
+      },
+      {
+        "split": "validation",
+        "id": "S092",
+        "group": "转身右",
+        "a": 0,
+        "b": 116,
+        "mt_last_state": 90,
+        "mt_transitions": 90,
+        "paired_start": 25,
+        "paired_last_state": 90,
+        "paired_transitions": 65,
+        "outside_upper_or_reverse": 42
+      }
+    ]
+  },
+  "cpu_prototype": {
+    "scope": "random weights, synthetic normalized proprioception and command, no WM or simulator",
+    "torch": "2.6.0+cpu",
+    "ort": "1.23.2",
+    "onnx": "1.21.0",
+    "seed": 20261214,
+    "opset": 17,
+    "exported_batches": [
+      26,
+      1,
+      26
+    ],
+    "trial_abs_tolerance": 1e-05,
+    "onnx_abs_max": 1.1920928955078125e-06,
+    "frozen_decoder_grad_tensors": 0,
+    "velocity_grad_norm": 0.17647498846054077,
+    "command_grad_norm": 8.108591282507405e-05,
+    "deploy_parameters": 1032765
+  },
+  "pending": [
+    "compiled_mjcf_hash_and_collision_pairs",
+    "armature",
+    "physics_dt",
+    "pd_and_action_transform",
+    "delay_state_and_dr",
+    "imu_parity",
+    "wm_rollout_parity",
+    "replay_masks",
+    "trained_policy_onnx",
+    "loss_weights",
+    "training_budget",
+    "acceptance_thresholds"
+  ],
+  "sha256": {
+    "f1_simulation_ssot/01_SPEC_规范与接口/SYS-SPEC-0002-V1.1-F1整机模型29DOF/urdf/SYS-SPEC-0002-V1.1-F1整机模型29DOF.urdf": "e24c87efdc047976a0c1e96efb4e6f9699fbfb0e1ff932b2fad6c65391c3f0e7",
+    "6_sim-train/F1-29DOF/sim_walking/configs/control_profile.json": "5f47346e3e4d6da766917043878e37b345185c33b3b03236dde905276533af55",
+    "6_sim-train/F1-29DOF/sim_walking/configs/parameter_identification.json": "653c530b4aa1b71cdf478eff0666fb7e4cb317be99f01dc2a8761946eadfeb26",
+    "辨识交付结果/F1下肢关节参数表.md": "c8754b72666c1014b30cbaa810f961207b7debee465ca98fdabd99038fbc8d1f",
+    "辨识交付结果/并联踝惯量网格.csv": "23602270000f3ae80c47777ef404d298904257f690e015895a60fd1f78376161",
+    "7_parameter_identification/joint_identification.md": "50a0a7a6095df2332f69fcb58b594bb385443bd7cc551b1202e44341bb9009ea",
+    "6_sim-train/F1-12DOF/sim_walking_100hz/exp_003/humanoid/f1_ankle_limit.py": "7a85c14e68ac86ee8ff443901f97b21be1aea867eae19880cd07d4dd4a1089dc",
+    "oma-runs/f1-29dof-supermimic/reference_audit/train.csv": "29aa40bbb2157b0a7d2988c3cfca607c77f394bfcd47fc2ae04944a59da5bc45",
+    "oma-runs/f1-29dof-supermimic/reference_audit/validation.csv": "3c89226edcf67f642068bd3dc517fc188c1e09be89cfff71f9b25dadac3912df",
+    "oma-runs/f1-29dof-supermimic/reference_audit/contrast_train.csv": "fcb27a796a3787cc25f266fb4e8209cebf3e2fad8a4fb188f6b583e4822014c4",
+    "oma-runs/f1-29dof-supermimic/reference_audit/anchors.csv": "06506ddb74c8579bb684a0749413f9d5d7ae19f5078d5421bccfce42e2f1eb6c",
+    "oma-runs/f1-29dof-supermimic/reference_audit/extract.py": "d1e718d62575187433a60137fef6da38821f2e51188e38012f18f6078860e3af",
+    "oma-runs/f1-29dof-supermimic/interface_audit/upstream.lock.json": "631e6da9700e90090b8100c3a03eed60a6df2e468a7368c2d2970bd500aac3d5",
+    "oma-runs/f1-29dof-supermimic/interface_audit/evidence.json": "557de4d128aa21eeb86ef50102d3f0f5f97da8447925bbc1dd85517739808cd8",
+    "oma-runs/f1-29dof-supermimic/interface_audit/timing.json": "c35045c9875451ed010751b95400116880948d11c595cd1406b065fda3c585f2",
+    "oma-runs/f1-29dof-supermimic/command_audit/report.json": "6e45bd979c44b7a26017c16e12db7835bafb88930935aa24eddcf05b4ee4e894",
+    "oma-runs/f1-29dof-supermimic/command_audit/schedule.csv": "67c254f8e49be9c9f281b49e8ae4402a5ee3dee2150b67b48d2405ddedc0be48",
+    "oma-runs/f1-29dof-supermimic/reward_audit/README.md": "8fefeb9d8690168dc346fc422234d79a48da6bc3e4ff796d3b40ca52d9ad7a74",
+    "oma-runs/f1-29dof-supermimic/reward_audit/ema.csv": "f58eefe9414434fb2bdbff75fb4ce6a21b86cf93650dac67a532ed2c746466c8",
+    "oma-runs/f1-29dof-supermimic/design_audit/review.py": "d437efee39964c0370525f48e5d39e2998ce5ab55d85ee8f68297172347e6ecf",
+    "oma-runs/f1-29dof-supermimic/design_audit/joints.csv": "7a0208c8387335cd882993bbd154f2397e3e351938112547d9bfe98bea0fb4e9",
+    "oma-runs/f1-29dof-supermimic/design_audit/intervals.csv": "81c97cb2ae70bcfc5d854645d09bd4d0fea4a2cfdbd72a68dc35c29db60ba408",
+    "oma-runs/f1-29dof-supermimic/design_audit/validation_commands.csv": "800d8e585b6f558250ad63a3f3e5f09c0905f0508714f3cb5d7f380e5e9696d3",
+    "oma-runs/f1-29dof-supermimic/design_audit/README.md": "d4e6faba1c127fa3d09eb1695e26b682e5556b0b12bc0607244539bdab8bd973"
+  },
+  "trial": {
+    "actor_obs": "proprio",
+    "activation": "LayerNorm + GELU",
+    "latent_activation": "tanh",
+    "velocity_input": "normalized 9-frame proprioception plus current vx and wz",
+    "actor_critic": true,
+    "optimizer": "upstream Adam + Muon by layer",
+    "initial_lr": {
+      "wm": 0.0002,
+      "policy": 0.0002
+    },
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "norm_clip": 1.0,
+    "actor_element_clip": 0.1,
+    "stageB_wm_lr_multiplier": null,
+    "lambda_align": null,
+    "actuation": "apply deployment-equivalent target mapping in sim and WM, audit raw and applied",
+    "static_context": "episode constants",
+    "temporal_state": "delay queue and actuator filter state if enabled",
+    "nominal_dr": false,
+    "noise": false,
+    "nominal_delay": null,
+    "physics_dt": null,
+    "action_scale": null,
+    "imu_frame": "torso_zero_base_aligned",
+    "imu_mount": "pending_hardware",
+    "teacher_pair_source": "closed-loop B_MT only",
+    "velocity_rollout": "B_vel only, advance command and residual EMA",
+    "freeze_B": [
+      "motion_encoder",
+      "shared_decoder",
+      "shared_normalization"
+    ]
+  },
+  "evaluation_proposal": {
+    "m1": "intervals.csv",
+    "m2": "validation_commands.csv",
+    "m3": {
+      "stand_s": 10,
+      "low_vx": [
+        0.05,
+        0.08,
+        0.1,
+        0.14
+      ],
+      "main_vx": [
+        0.2,
+        0.3,
+        0.4
+      ],
+      "ramp_vx": [
+        0.15,
+        0.4,
+        0.15
+      ],
+      "pivot_abs_wz": [
+        0.2,
+        0.5,
+        0.8
+      ],
+      "arc_vx": [
+        0.2,
+        0.35
+      ],
+      "arc_abs_wz": [
+        0.25,
+        0.5
+      ],
+      "both_turn_signs": true,
+      "limiter_ab": true
+    },
+    "ablations": [
+      "S054 vs S053 with matched weights",
+      "alignment off vs weak vs decay"
+    ]
+  }
+}

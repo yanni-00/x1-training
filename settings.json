@@ -1,0 +1,13 @@
+{
+  "status":"provisional_nominal_sim_only",
+  "substeps":10, "action_scale":0.5, "limit_ankle":true,
+  "exploration":0.08, "lr":0.0002, "gamma":0.99, "gae_lambda":0.95,
+  "wm_steps":7, "horizon":16, "batch":64, "replay_episodes":128,
+  "fall_height":0.43, "upright_cos":0.75, "termination_width":0.02,
+  "command_width":[0.30,0.55], "residual_scale":[0.1,0.25], "epsilon":0.1,
+  "residual_weight":0.3, "drift":0.2, "smooth":0.03, "still":0.015,
+  "settle_speed":[0.1,0.2], "bounds":2.0, "margin":0.06, "failure":5.0,
+  "alignment":0.1, "tracking_gate":0.3, "lateral_gate":0.12,
+  "position_scale":0.3, "joint_scale":0.35, "rotation_scale":0.4,
+  "velocity_scale":0.5, "joint_velocity_scale":3.0
+}
