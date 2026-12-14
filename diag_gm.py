@@ -32,7 +32,7 @@ def main():
     p.add_argument("--ticks", type=int, default=300)
     p.add_argument("--out", type=str, default="logs/f1_diag")
     args = p.parse_args()
-    ensure_packages([("mujoco", "mujoco"), ("scipy", "scipy>=1.11")])
+    ensure_packages([("mujoco", "mujoco")])
 
     import tempfile
     import numpy as np
