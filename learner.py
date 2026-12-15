@@ -47,7 +47,7 @@ class Learner:
         assert ck['names']==names and ck['urdf']==sha(URDF)
         if resume:
             assert ck['stage']==('A' if self.mt else 'B') and ck['settings']==self.opt
-            for o,d in zip(self.opts,ck['optimizers']):o.load_state_dict(d)
+            for o,d in zip(self.opts,ck.get('optimizers',[])):o.load_state_dict(d)
         else:assert ck['stage']=='A' and not self.mt
         for m,d in zip(self.mods if resume else self.mods[:2],ck['models']):m.load_state_dict(d)
         return ck['iteration'] if resume else 0

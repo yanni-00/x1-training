@@ -67,10 +67,13 @@ def wm_open_loop(l,ep,steps=(1,4,7,8,16)):
         for j in range(n):
             s=l.wm(s,t[j:j+1])
             if j+1 not in steps:continue
-            p,R,v,w,q,dq=split(s-ep['s'][j+1].to(l.dev)[None])
-            out['wm_step_%d'%(j+1)]=dict(z=abs(p[0,2].item()),
-                tilt=float(torch.rad2deg(torch.acos(R[0,2,2].clamp(-1,1)))),
-                vx=v[0,0].item(),wz=w[0,2].item(),q=float(q.square().mean().sqrt()))
+            p,R,v,w,q,_=split(s);p1,R1,v1,w1,q1,_=split(ep['s'][j+1].to(l.dev)[None])
+            rel=R1.transpose(-1,-2)@R
+            tr=(rel[...,0,0]+rel[...,1,1]+rel[...,2,2]).clamp(-1,3)
+            out['wm_step_%d'%(j+1)]=dict(z=abs(p[0,2].item()-p1[0,2].item()),
+                tilt=float(torch.rad2deg(torch.acos(((tr-1)/2).clamp(-1,1)))),
+                vx=v[0,0].item()-v1[0,0].item(),wz=w[0,2].item()-w1[0,2].item(),
+                q=float((q-q1).square().mean().sqrt()))
     return out
 
 def evaluate(l,out,part):

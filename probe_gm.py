@@ -68,6 +68,8 @@ def main():
     p.add_argument("--stage-a-iters", type=int, default=300)
     p.add_argument("--stage-b-iters", type=int, default=30)
     p.add_argument("--out", type=str, default="logs/f1_supermimic_probe")
+    p.add_argument("--eval-checkpoint", type=str, default=None)
+    p.add_argument("--eval-parts", type=str, default="train,validation")
     args = p.parse_args()
 
     print(f"[probe] python={sys.executable}", flush=True)
@@ -97,6 +99,20 @@ def main():
 
     out = ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
+
+    if args.eval_checkpoint:
+        for part in args.eval_parts.split(","):
+            tag = "a_train" if part == "train" else "a_val"
+            rc, _ = run_step(
+                f"EVAL {part}",
+                [sys.executable, "train.py", "eval", "--checkpoint", args.eval_checkpoint,
+                 "--part", part, "--out", str(out / tag), "--device", dev],
+            )
+            if rc != 0:
+                sys.exit(rc)
+            summarize_eval(out / tag / "metrics.json")
+        print("[probe] EVAL ONLY DONE", flush=True)
+        return
 
     # 1. Self-check on CPU and CUDA
     rc, _ = run_step("CHECK CPU", [sys.executable, "train.py", "check", "--device", "cpu"])
