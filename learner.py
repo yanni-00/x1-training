@@ -158,7 +158,7 @@ class Learner:
             raw,t=self.env.process(a)
             s=self.wm(s,t)
             # Align the reward with the frame the WM has just advanced to (was off by one).
-            c_next=plan[:,j+1:j+27:5] if self.mt else plan[:,j+1]
+            c_next=plan[:,j+1:j+27:5] if self.mt else c
             r,done,d=self.reward(s,a,h[:,-1,-29:],raw,c_next,d)
             h=push(h,self.env.sensor(s,a))
             rewards.append(r)

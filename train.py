@@ -3,21 +3,24 @@ import argparse, tempfile, io
 from learner import *
 
 _W={}
-def _init_worker(opt,path):
+def _init_worker(opt,path,part='train'):
+    import torch
     from runtime import Plant
     from networks import Actor
+    torch.set_num_threads(1)
     o=dict(opt);o['batch']=2
-    env=Plant(path,o,'cpu','train')
+    env=Plant(path,o,'cpu',part)
     a=Actor();a.eval()
     for p in a.parameters():p.requires_grad_(False)
     _W.update(env=env,actor=a)
 
 def _collect_job(job):
     import random as _r
+    import torch
     state,seed,mt,noise=job
     _W['actor'].load_state_dict(state)
-    _r.seed(seed)
-    ep=_W['env'].collect(_W['actor'],mt,noise)
+    _r.seed(seed);torch.manual_seed(seed)
+    ep=_W['env'].collect(_W['actor'],mt,noise,rsi=mt)
     return {k:(v.numpy() if hasattr(v,'numpy') else v)
             for k,v in ep.items() if k in ('s','o','d','c','ref','failed','reason','steps')}
 
@@ -216,7 +219,8 @@ def main():
         if workers>1:
             import torch.multiprocessing as mp
             pool=mp.get_context('spawn').Pool(workers,initializer=_init_worker,
-                                              initargs=(opt,str(out/'robot.xml')))
+                                              initargs=(opt,str(out/'robot.xml'),
+                                                        'contrast_train' if a.contrast else 'train'))
         warm=0
         for i in range(start+1,start+a.iterations+1):
             if pool is None:
