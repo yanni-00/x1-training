@@ -221,7 +221,7 @@ def main():
             pool=mp.get_context('spawn').Pool(workers,initializer=_init_worker,
                                               initargs=(opt,str(out/'robot.xml'),
                                                         'contrast_train' if a.contrast else 'train'))
-        warm=0
+        warm=0;win=deque(maxlen=20);best=-1.
         for i in range(start+1,start+a.iterations+1):
             if pool is None:
                 eps=[env.collect(l.actor,mt,opt['exploration'],rsi=mt)]
@@ -251,6 +251,11 @@ def main():
             line=json.dumps(dict(iteration=i,wm=fit,failed=ep['failed'],length=ep['steps'],**metrics,**getattr(l,'wm_terms',{})))
             print(line,flush=True)
             with (out/'metrics.jsonl').open('a',encoding='utf8') as f:f.write(line+'\n')
+            win.append(ep['steps'])
+            if i%10==0:
+                score=sum(win)/len(win)
+                if score>best:
+                    best=score;l.save(out/'best.pt',i)
             if i%10==0 or i==start+a.iterations:l.save(out/'latest.pt',i)
             if i==start+a.iterations:l.save(out/f'model_{i}.pt',i)
         if pool is not None:pool.close();pool.join()
