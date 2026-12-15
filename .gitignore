@@ -1,0 +1,112 @@
+# ── 未重定向原始数据 / 外部数据 / 派生打包数据 ────────────────────────────────
+datasets/source/
+datasets/raw/
+datasets/lafan1_g1/
+datasets/walk_gapfill/
+datasets/f1_umr_stage2/
+datasets/walk_slow_candidates/
+datasets/cmu_slow_top25/
+datasets/stage2_in/
+datasets/lafan1_run_long/
+datasets/*_smoke/
+datasets/*/packed/
+datasets/**/*.npy
+# 放行经审计的小体积慢走精选打包集（train 1.37 MB + val 1.23 MB），随仓库直接上云
+!datasets/f1_slow_walk_v1/packed/
+!datasets/f1_slow_walk_v1/packed/*.npy
+!datasets/f1_slow_walk_v1/packed_val/
+!datasets/f1_slow_walk_v1/packed_val/*.npy
+
+# 常见未重定向动捕源文件、压缩包与视频大文件
+*.bvh
+*.fbx
+*.c3d
+*.amc
+*.asf
+*.pkl
+*.smpl
+*.smplx
+*.zip
+*.tar
+*.tar.gz
+*.tgz
+*.7z
+*.rar
+*.mp4
+*.mov
+*.avi
+*.mkv
+
+# ── vendored 上游仓库元数据（保留在本地，不提交） ──────────────────────────────
+supermimic/.git.upstream/
+mjlab_research/.git.upstream/
+
+# ── 体积大且云端训练不需要的文档与配置 ─────────────────────────────────────────
+mjlab_research/docs/
+mjlab_research/notebooks/
+mjlab_research/tests/
+mjlab_research/typings/
+mjlab_research/.github/
+mjlab_research/.claude/
+supermimic/.github/
+
+# ── 本地工具 / 预览 / 实验大产物 / 密钥（仅放行 sm_exp 文字实验记录） ─────────
+czy/*
+!czy/sm_exp/
+czy/sm_exp/*
+!czy/sm_exp/*.md
+# 机载部署工程（本地专用，显式声明不入库；已被上面的 czy/* 覆盖）
+czy/deploy/
+
+# ── Python / 构建 / 缓存产物 ───────────────────────────────────────────────────
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+build/
+dist/
+*.egg-info/
+.uv/
+
+# ── 训练产物、权重、回放与日志 ─────────────────────────────────────────────────
+logs/
+outputs/
+wandb/
+checkpoints/
+cloud_ckpt*/
+replay_out/
+*.log
+*.pt
+*.onnx
+*.csv
+
+# 归档到 models/ 的权重与导出模型允许跟踪（用于云端回放/评估）
+!models/**/*.pt
+!models/**/*.onnx
+
+# ── 云端平台运行临时文件与日志 ─────────────────────────────────────────────────
+task_payload.json
+project_payload.json
+run_payload.json
+diag*_payload.json
+diag*.json
+diag*.txt
+tid.txt
+cloud_logs_*.txt
+final_log.txt
+logs_*.txt
+logs_archive_*.txt
+progress_*.log
+monitor_*.log
+*_info.txt
+*_log.txt
+*_log_url.txt
+MUJOCO_LOG.TXT
+
+# ── 操作系统文件 ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+desktop.ini
