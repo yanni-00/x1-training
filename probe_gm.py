@@ -60,7 +60,9 @@ def summarize_eval(path):
               f"vx={avg['vx']:.4f} wz={avg['wz']:.4f} q={avg['q']:.4f}", flush=True)
     fails = sorted(x["steps"] for x in m if x.get("failed"))
     if fails:
-        print(f"[eval fail steps] n={len(fails)} first={fails[:8]}", flush=True)
+        print(f"[eval fail steps] n={len(fails)} min={fails[0]} p50={fails[len(fails)//2]} max={fails[-1]}", flush=True)
+        from collections import Counter
+        print("[eval fail reasons] " + str(dict(Counter(x.get("reason") for x in m if x.get("failed")))), flush=True)
 
 
 def main():

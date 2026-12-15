@@ -2,6 +2,25 @@
 import argparse, tempfile, io
 from learner import *
 
+_W={}
+def _init_worker(opt,path):
+    from runtime import Plant
+    from networks import Actor
+    o=dict(opt);o['batch']=2
+    env=Plant(path,o,'cpu','train')
+    a=Actor();a.eval()
+    for p in a.parameters():p.requires_grad_(False)
+    _W.update(env=env,actor=a)
+
+def _collect_job(job):
+    import random as _r
+    state,seed,mt,noise=job
+    _W['actor'].load_state_dict(state)
+    _r.seed(seed)
+    ep=_W['env'].collect(_W['actor'],mt,noise)
+    return {k:(v.numpy() if hasattr(v,'numpy') else v)
+            for k,v in ep.items() if k in ('s','o','d','c','ref','failed','reason','steps')}
+
 def export(actor,out):
     import onnxruntime as ort
     actor=actor.cpu().eval()
@@ -72,11 +91,12 @@ def wm_open_loop(l,ep,steps=(1,4,7,8,16)):
             tr=(rel[...,0,0]+rel[...,1,1]+rel[...,2,2]).clamp(-1,3)
             out['wm_step_%d'%(j+1)]=dict(z=abs(p[0,2].item()-p1[0,2].item()),
                 tilt=float(torch.rad2deg(torch.acos(((tr-1)/2).clamp(-1,1)))),
-                vx=v[0,0].item()-v1[0,0].item(),wz=w[0,2].item()-w1[0,2].item(),
+                vx=abs((heading(R,v)[0,0]-heading(R1,v1)[0,0]).item()),
+                wz=abs((w[0,2]-w1[0,2]).item()),
                 q=float((q-q1).square().mean().sqrt()))
     return out
 
-def evaluate(l,out,part):
+def evaluate(l,out,part,save_npz=False):
     env=l.env
     cases=references(part)
     data=[]
@@ -91,14 +111,15 @@ def evaluate(l,out,part):
             valid.append(env.ws.supports(a,side).cpu())
         row=dict(name=name,steps=ep['steps'],failed=ep['failed'],vx=vel[:,0].mean().item(),
                  wz=w[:,2].mean().item(),min_margin=torch.stack(margins).min().item(),
-                 supported=torch.stack(valid).all(0).float().mean().item())
+                 supported=torch.stack(valid).all(0).float().mean().item(),
+                 reason=ep.get('reason'))
         row.update(wm_open_loop(l,ep))
         if command is not None:
             diff=error(ep['s'][1:],command[:ep['steps']])
             row['mae_vx_vy_wz']=diff.abs().mean(0).tolist()
         if ep['ref'] is not None:
             row['q_rmse']=float((q-ep['ref'][:len(q),18:47]).square().mean().sqrt())
-        np.savez_compressed(out/(name+'.npz'),state=ep['s'].numpy(),obs=ep['o'].numpy(),cmd=ep['c'].numpy())
+        if save_npz:np.savez_compressed(out/(name+'.npz'),state=ep['s'].numpy(),obs=ep['o'].numpy(),cmd=ep['c'].numpy())
         data.append(row)
     for clip in cases:
         r,ref=clip
@@ -131,6 +152,11 @@ def evaluate(l,out,part):
             record('M3_'+name,env.collect(l.actor,False,cmd=c),c)
     (out/'metrics.json').write_text(json.dumps(data,indent=2),encoding='utf8')
     print('cases',len(data),'failed',sum(x['failed'] for x in data))
+    fails=sorted(x['steps'] for x in data if x['failed'])
+    if fails:
+        from collections import Counter
+        print('fail steps min/p50/max',fails[0],fails[len(fails)//2],fails[-1],
+              'reasons',dict(Counter(x['reason'] for x in data if x['failed'])))
 
 def main():
     parser=argparse.ArgumentParser()
@@ -146,6 +172,7 @@ def main():
     parser.add_argument('--device',default='cuda' if torch.cuda.is_available() else 'cpu')
     parser.add_argument('--part',choices=['validation','train'],default='validation')
     parser.add_argument('--unlimited-test',action='store_true')
+    parser.add_argument('--save-npz',action='store_true')
     a=parser.parse_args()
     a.mode=a.mode or a.mode_flag
     if not a.mode:parser.error('mode required')
@@ -182,13 +209,32 @@ def main():
         if a.mode=='eval':
             l.load(a.checkpoint,True)
             if a.unlimited_test:env.opt['limit_ankle']=False
-            return evaluate(l,out,a.part)
+            return evaluate(l,out,a.part,a.save_npz)
         start=l.load(a.checkpoint,a.resume) if a.checkpoint else 0
         if not mt:l.collect_teacher()
+        workers=int(opt.get('workers',1));pool=None
+        if workers>1:
+            import torch.multiprocessing as mp
+            pool=mp.get_context('spawn').Pool(workers,initializer=_init_worker,
+                                              initargs=(opt,str(out/'robot.xml')))
         warm=0
         for i in range(start+1,start+a.iterations+1):
-            ep=env.collect(l.actor,mt,opt['exploration'],rsi=mt)
-            l.buffer.append(ep)
+            if pool is None:
+                eps=[env.collect(l.actor,mt,opt['exploration'],rsi=mt)]
+            else:
+                state={k:v.detach().cpu() for k,v in l.actor.state_dict().items()}
+                res=pool.map(_collect_job,[(state,random.randrange(1<<30),mt,opt['exploration'])
+                                           for _ in range(workers)])
+                eps=[]
+                for rr in res:
+                    ep={k:rr[k] for k in rr}
+                    for k in ('s','o','d','c','ref'):
+                        if ep.get(k) is not None:ep[k]=torch.tensor(ep[k],dtype=torch.float)
+                    ep['pairs']=[]
+                    eps.append(ep)
+            for ep in eps:
+                l.buffer.append(ep)
+            ep=eps[-1]
             fit=l.fit()
             if fit is None:
                 if i==start+a.iterations:raise RuntimeError('No complete WM window')
@@ -203,4 +249,5 @@ def main():
             with (out/'metrics.jsonl').open('a',encoding='utf8') as f:f.write(line+'\n')
             if i%10==0 or i==start+a.iterations:l.save(out/'latest.pt',i)
             if i==start+a.iterations:l.save(out/f'model_{i}.pt',i)
+        if pool is not None:pool.close();pool.join()
 if __name__=='__main__':main()

@@ -1,5 +1,6 @@
 from runtime import *
 from collections import deque
+import copy
 
 def update(loss,opt):
     opt.zero_grad(set_to_none=True)
@@ -29,6 +30,8 @@ class Learner:
             self.actor.motion.eval()
         self.wm=World().to(self.dev)
         self.critic=mlp(499 if mt else 103,cfg['networks_proposal']['critic'],1).to(self.dev)
+        self.target_critic=copy.deepcopy(self.critic)
+        for p in self.target_critic.parameters():p.requires_grad_(False)
         self.mods=[self.actor,self.wm,self.critic]
         self.opts=[torch.optim.Adam([p for p in m.parameters() if p.requires_grad],lr=self.opt['lr']) for m in self.mods]
         self.buffer=deque(maxlen=self.opt['replay_episodes'])
@@ -50,6 +53,7 @@ class Learner:
             for o,d in zip(self.opts,ck.get('optimizers',[])):o.load_state_dict(d)
         else:assert ck['stage']=='A' and not self.mt
         for m,d in zip(self.mods if resume else self.mods[:2],ck['models']):m.load_state_dict(d)
+        self.target_critic.load_state_dict(self.critic.state_dict())
         return ck['iteration'] if resume else 0
     def collect_teacher(self):
         for clip in self.env.clips:
@@ -148,12 +152,14 @@ class Learner:
             c=plan[:,j:j+26:5] if self.mt else plan[:,j]
             x=value_input(s,h,c,d,self.mt)
             obs.append(x.detach())
-            values.append(self.critic(x).squeeze(-1))
+            values.append(self.target_critic(x).squeeze(-1))
             if j==H:break
             a=self.actor(h,goal(s,c) if self.mt else c[:,:2],self.mt)
             raw,t=self.env.process(a)
             s=self.wm(s,t)
-            r,done,d=self.reward(s,a,h[:,-1,-29:],raw,c,d)
+            # Align the reward with the frame the WM has just advanced to (was off by one).
+            c_next=plan[:,j+1:j+27:5] if self.mt else plan[:,j+1]
+            r,done,d=self.reward(s,a,h[:,-1,-29:],raw,c_next,d)
             h=push(h,self.env.sensor(s,a))
             rewards.append(r)
             discounts.append(gamma*(1-done))
@@ -173,4 +179,8 @@ class Learner:
         for _ in range(int(self.opt.get('critic_updates',1))):
             vloss=(self.critic(torch.cat(obs[:-1])).flatten()-torch.cat(targets[::-1])).square().mean()
             update(vloss,self.opts[2])
+        with torch.no_grad():
+            tau=float(self.opt.get('tau',0.005))
+            for pt,p in zip(self.target_critic.parameters(),self.critic.parameters()):
+                pt.mul_(1-tau).add_(tau*p)
         return dict(actor=loss.item(),gradient=norm,critic=vloss.item(),alignment=aux.item())

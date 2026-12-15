@@ -120,7 +120,7 @@ class Plant:
         h=None
         a=s.new_zeros(1,29)
         d=error(s,cmd[0].to(self.dev))
-        rec=[];pairs=[];failed=False
+        rec=[];pairs=[];failed=False;reason=None
         if mt:ref=ref.to(self.dev)
         for i in range(end+1):
             obs=self.sensor(s,a)
@@ -150,7 +150,10 @@ class Plant:
             d=d.lerp(error(s,c),float(cfg['reward']['ema']['alpha']))
             S,_=self.sensor.torso(s)
             failed=hit or x[2].item()<self.opt['fall_height'] or S[0,2,2].item()<self.opt['upright_cos']
+            if failed:
+                reason=('forbidden' if hit else
+                        ('fall_height' if x[2].item()<self.opt['fall_height'] else 'upright_cos'))
         states,o,ema=[torch.stack(v).cpu() for v in zip(*rec)]
         if failed:pairs=[p for p in pairs if p[0]+1<len(rec)-1]
         return dict(s=states,o=o,d=ema,c=cmd,ref=ref[start:].cpu() if mt else None,
-                    pairs=pairs,failed=failed,steps=len(rec)-1)
+                    pairs=pairs,failed=failed,reason=reason,steps=len(rec)-1)
