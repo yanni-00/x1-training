@@ -103,6 +103,7 @@ def wm_open_loop(l,ep,steps=(1,4,7,8,16)):
 def evaluate(l,out,part,save_npz=False):
     env=l.env
     cases=references(part)
+    out.mkdir(parents=True,exist_ok=True)
     data=[]
     cmds=read('design_audit/validation_commands.csv')
     def record(name,ep,command=None):
@@ -161,6 +162,18 @@ def evaluate(l,out,part,save_npz=False):
         from collections import Counter
         print('fail steps min/p50/max',fails[0],fails[len(fails)//2],fails[-1],
               'reasons',dict(Counter(x['reason'] for x in data if x['failed'])))
+    keys=sorted((k for k in (data[0] if data else {}) if k.startswith('wm_step_')),
+                key=lambda s:int(s.split('_')[-1]))
+    for k in keys:
+        rows=[x[k] for x in data if k in x]
+        if not rows:continue
+        avg={f:sum(r[f] for r in rows)/len(rows) for f in rows[0]}
+        print(f'wm {k}: z={avg["z"]:.4f} tilt={avg["tilt"]:.2f} vx={avg["vx"]:.4f} wz={avg["wz"]:.4f} q={avg["q"]:.4f}')
+    for x in data:
+        if 'W073' in x['name']:
+            print('W073',x['name'],'failed',x['failed'],'steps',x['steps'],
+                  'supported',round(x['supported'],3),'q_rmse',round(x.get('q_rmse',-1),4),
+                  'reason',x.get('reason'))
 
 def main():
     parser=argparse.ArgumentParser()
@@ -177,6 +190,7 @@ def main():
     parser.add_argument('--part',choices=['validation','train'],default='validation')
     parser.add_argument('--unlimited-test',action='store_true')
     parser.add_argument('--save-npz',action='store_true')
+    parser.add_argument('--eval-every',type=int,default=0)
     a=parser.parse_args()
     a.mode=a.mode or a.mode_flag
     if not a.mode:parser.error('mode required')
@@ -259,5 +273,14 @@ def main():
                     best=score;l.save(out/'best.pt',i)
             if i%10==0 or i==start+a.iterations:l.save(out/'latest.pt',i)
             if i==start+a.iterations:l.save(out/f'model_{i}.pt',i)
+            if a.eval_every and i%a.eval_every==0 and i<start+a.iterations:
+                l.save(out/f'model_{i}.pt',i)
+                for part in ('train','validation'):
+                    print('=== INLOOP EVAL',i,part,flush=True)
+                    rng=(random.getstate(),np.random.get_state(),torch.get_rng_state(),
+                         torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None)
+                    evaluate(l,out/f'eval_{i}_{part}',part,a.save_npz)
+                    random.setstate(rng[0]);np.random.set_state(rng[1]);torch.set_rng_state(rng[2])
+                    if rng[3] is not None:torch.cuda.set_rng_state_all(rng[3])
         if pool is not None:pool.close();pool.join()
 if __name__=='__main__':main()

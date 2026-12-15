@@ -73,6 +73,10 @@ def main():
     p.add_argument("--eval-checkpoint", type=str, default=None)
     p.add_argument("--eval-parts", type=str, default="train,validation")
     p.add_argument("--no-install", action="store_true")
+    p.add_argument("--resume-checkpoint", type=str, default=None)
+    p.add_argument("--eval-every", type=int, default=0)
+    p.add_argument("--assemble", type=str, default=None)
+    p.add_argument("--resume-url", type=str, default=None)
     args = p.parse_args()
 
     print(f"[probe] python={sys.executable}", flush=True)
@@ -100,6 +104,27 @@ def main():
     # Verify baked robot.xml loads cleanly in real MuJoCo
     m = mujoco.MjModel.from_xml_path(str(ROOT / "assets" / "robot.xml"))
     print(f"[probe] robot.xml loaded: nq={m.nq}, nv={m.nv}, nbody={m.nbody}, ngeom={m.ngeom}", flush=True)
+
+    if args.resume_url:
+        import urllib.request, hashlib
+        dest = ROOT / args.resume_checkpoint
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(args.resume_url, timeout=120) as response, dest.open("wb") as target:
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk: break
+                target.write(chunk)
+                digest.update(chunk)
+        if digest.hexdigest() != "f5df57225208b62d218e09d2953f9f3e66bb8087b0ff4d28eda7c35799fdd9d7":
+            raise RuntimeError("Task 338 checkpoint checksum mismatch")
+        print("[probe] task 338 checkpoint downloaded and SHA256 verified", flush=True)
+
+    if args.assemble:
+        parts = sorted(ROOT.glob(args.assemble + ".part*"))
+        data = b"".join(p.read_bytes() for p in parts)
+        (ROOT / args.assemble).write_bytes(data)
+        print(f"[probe] assembled {args.assemble} from {len(parts)} parts, {len(data)} bytes", flush=True)
 
     out = ROOT / args.out
     out.mkdir(parents=True, exist_ok=True)
@@ -131,7 +156,9 @@ def main():
     stage_a_dir = out / "stage_a"
     rc, dt_a = run_step(
         f"STAGE A PROBE ({args.stage_a_iters} iters)",
-        [sys.executable, "train.py", "A", "--iterations", str(args.stage_a_iters), "--out", str(stage_a_dir), "--device", dev],
+        [sys.executable, "train.py", "A", "--iterations", str(args.stage_a_iters), "--out", str(stage_a_dir), "--device", dev]
+        + (["--resume", "--checkpoint", args.resume_checkpoint] if args.resume_checkpoint else [])
+        + (["--eval-every", str(args.eval_every)] if args.eval_every else []),
     )
     if rc != 0:
         sys.exit(rc)
