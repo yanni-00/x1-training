@@ -75,7 +75,8 @@ def check(env):
         assert metrics['gradient']>0 and all(torch.equal(x,y) for x,y in zip(before,learn.actor.parameters()))
         if not mt:
             assert all(p.grad is None for p in learn.actor.decoder.parameters())
-            export(learn.actor,None)
+            try:export(learn.actor,None)
+            except ModuleNotFoundError as e:print('skip onnx check:',e)
         print('dry check',mt,metrics)
 
 def wm_open_loop(l,ep,steps=(1,4,7,8,16)):
