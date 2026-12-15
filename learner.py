@@ -169,6 +169,8 @@ class Learner:
         loss=-ret.mean()+self.opt['alignment']*aux
         norm=update(loss,self.opts[0])
         self.critic.requires_grad_(True)
-        vloss=(self.critic(torch.cat(obs[:-1])).flatten()-torch.cat(targets[::-1])).square().mean()
-        update(vloss,self.opts[2])
+        vloss=None
+        for _ in range(int(self.opt.get('critic_updates',1))):
+            vloss=(self.critic(torch.cat(obs[:-1])).flatten()-torch.cat(targets[::-1])).square().mean()
+            update(vloss,self.opts[2])
         return dict(actor=loss.item(),gradient=norm,critic=vloss.item(),alignment=aux.item())

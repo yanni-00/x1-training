@@ -49,6 +49,18 @@ def summarize_eval(path):
         f"mean_supported={sum(supp)/len(supp) if supp else float('nan'):.4f}",
         flush=True,
     )
+    keys = sorted((k for k in (m[0] if m else {}) if k.startswith("wm_step_")),
+                  key=lambda s: int(s.split("_")[-1]))
+    for k in keys:
+        rows = [x[k] for x in m if k in x]
+        if not rows:
+            continue
+        avg = {f: sum(r[f] for r in rows) / len(rows) for f in rows[0]}
+        print(f"[eval wm] {k}: z={avg['z']:.4f} tilt_deg={avg['tilt']:.2f} "
+              f"vx={avg['vx']:.4f} wz={avg['wz']:.4f} q={avg['q']:.4f}", flush=True)
+    fails = sorted(x["steps"] for x in m if x.get("failed"))
+    if fails:
+        print(f"[eval fail steps] n={len(fails)} first={fails[:8]}", flush=True)
 
 
 def main():

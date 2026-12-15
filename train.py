@@ -193,9 +193,11 @@ def main():
             if not warm:
                 for _ in range(int(opt.get('wm_warmup',0))):l.fit()
                 warm=1
-            metrics=l.policy()
+            metrics=None
+            for _ in range(int(opt.get('policy_updates',1))):metrics=l.policy()
             line=json.dumps(dict(iteration=i,wm=fit,failed=ep['failed'],length=ep['steps'],**metrics,**getattr(l,'wm_terms',{})))
             print(line,flush=True)
             with (out/'metrics.jsonl').open('a',encoding='utf8') as f:f.write(line+'\n')
             if i%10==0 or i==start+a.iterations:l.save(out/'latest.pt',i)
+            if i==start+a.iterations:l.save(out/f'model_{i}.pt',i)
 if __name__=='__main__':main()

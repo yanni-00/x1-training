@@ -2,7 +2,7 @@
   "status":"provisional_nominal_sim_only",
   "substeps":10, "action_scale":0.5, "limit_ankle":true,
   "exploration":0.08, "lr":0.0002, "gamma":0.99, "gae_lambda":0.95,
-  "wm_steps":7, "wm_updates":4, "wm_warmup":128, "horizon":16, "batch":64, "replay_episodes":128,
+  "wm_steps":7, "wm_updates":4, "wm_warmup":128, "policy_updates":2, "critic_updates":4, "horizon":16, "batch":64, "replay_episodes":128,
   "fall_height":0.43, "upright_cos":0.75, "termination_width":0.02,
   "command_width":[0.30,0.55], "residual_scale":[0.1,0.25], "epsilon":0.1,
   "residual_weight":0.3, "drift":0.2, "smooth":0.03, "still":0.015,
