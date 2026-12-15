@@ -70,6 +70,7 @@ def main():
     p.add_argument("--out", type=str, default="logs/f1_supermimic_probe")
     p.add_argument("--eval-checkpoint", type=str, default=None)
     p.add_argument("--eval-parts", type=str, default="train,validation")
+    p.add_argument("--no-install", action="store_true")
     args = p.parse_args()
 
     print(f"[probe] python={sys.executable}", flush=True)
@@ -79,7 +80,8 @@ def main():
     )
     print(f"[probe] env_keys={env_keys}", flush=True)
 
-    ensure_packages([("mujoco", "mujoco"), ("scipy", "scipy>=1.11"), ("onnx", "onnx>=1.16"), ("onnxruntime", "onnxruntime>=1.18"), ("onnxscript", "onnxscript>=0.2")])
+    if not args.no_install:
+        ensure_packages([("mujoco", "mujoco"), ("scipy", "scipy>=1.11"), ("onnx", "onnx>=1.16"), ("onnxruntime", "onnxruntime>=1.18"), ("onnxscript", "onnxscript>=0.2")])
 
     import mujoco
     import torch
