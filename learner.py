@@ -43,10 +43,12 @@ class Learner:
         tmp=path.with_suffix('.tmp')
         torch.save(dict(stage='A' if self.mt else 'B',iteration=iteration,
                    models=[m.state_dict() for m in self.mods],optimizers=[o.state_dict() for o in self.opts],
-                   settings=self.opt,names=names,urdf=sha(URDF),q0=self.env.q0),tmp)
+                   physics_profile=profile,settings=self.opt,names=names,urdf=sha(URDF),q0=self.env.q0),tmp)
         tmp.replace(path)
     def load(self,path,resume=False):
         ck=torch.load(path,map_location=self.dev,weights_only=True)
+        if ck.get('physics_profile')!=profile:
+            raise ValueError('Checkpoint uses different leg dynamics. Use its original code for replay or restart Stage A.')
         assert ck['names']==names and ck['urdf']==sha(URDF)
         if resume:
             assert ck['stage']==('A' if self.mt else 'B') and ck['settings']==self.opt

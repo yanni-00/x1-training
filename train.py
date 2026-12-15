@@ -199,7 +199,7 @@ def main():
             a.out.mkdir(parents=True,exist_ok=False)
             export(actor,a.out/'velocity.onnx')
             (a.out/'contract.json').write_text(json.dumps(dict(order=ck['names'],offset=ck['q0'].tolist(),
-                settings=opt,history=cfg['timing'],imu='torso_zero_base_aligned',urdf=ck['urdf']),indent=2))
+                physics_profile=ck.get('physics_profile'),settings=opt,history=cfg['timing'],imu='torso_zero_base_aligned',urdf=ck['urdf']),indent=2))
             return
     if a.mode=='check':opt['batch']=2
     if a.unlimited_test:

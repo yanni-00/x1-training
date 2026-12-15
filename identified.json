@@ -1,0 +1,114 @@
+{
+  "source": "beyondmimic-f1/training/configs/parameter_identification.json",
+  "legs": {
+    "left_hip_pitch_joint": {
+      "stiffness": 70.0,
+      "pd_damping": 9.5,
+      "armature": 0.063828,
+      "viscous": 0.313,
+      "coulomb": 0.85,
+      "passive": 0.05
+    },
+    "left_hip_roll_joint": {
+      "stiffness": 70.0,
+      "pd_damping": 9.0,
+      "armature": 0.063828,
+      "viscous": 0.313,
+      "coulomb": 0.85,
+      "passive": 0.05
+    },
+    "left_hip_yaw_joint": {
+      "stiffness": 90.0,
+      "pd_damping": 4.2,
+      "armature": 0.063828,
+      "viscous": 0.0325,
+      "coulomb": 0.6205,
+      "passive": 0.05
+    },
+    "left_knee_pitch_joint": {
+      "stiffness": 90.0,
+      "pd_damping": 7.0,
+      "armature": 0.063828,
+      "viscous": 0.4,
+      "coulomb": 0.338,
+      "passive": 0.05
+    },
+    "left_ankle_pitch_joint": {
+      "stiffness": 60.0,
+      "pd_damping": 4.3,
+      "armature": 0.17428608,
+      "viscous": 0.6868,
+      "coulomb": 0.5427,
+      "passive": 0.05
+    },
+    "left_ankle_roll_joint": {
+      "stiffness": 45.0,
+      "pd_damping": 2.3,
+      "armature": 0.0648,
+      "viscous": 0.4303,
+      "coulomb": 0.37155,
+      "passive": 0.05
+    },
+    "right_hip_pitch_joint": {
+      "stiffness": 70.0,
+      "pd_damping": 9.5,
+      "armature": 0.063828,
+      "viscous": 0.313,
+      "coulomb": 0.85,
+      "passive": 0.05
+    },
+    "right_hip_roll_joint": {
+      "stiffness": 70.0,
+      "pd_damping": 9.0,
+      "armature": 0.063828,
+      "viscous": 0.313,
+      "coulomb": 0.85,
+      "passive": 0.05
+    },
+    "right_hip_yaw_joint": {
+      "stiffness": 90.0,
+      "pd_damping": 4.2,
+      "armature": 0.063828,
+      "viscous": 0.0325,
+      "coulomb": 0.6205,
+      "passive": 0.05
+    },
+    "right_knee_pitch_joint": {
+      "stiffness": 90.0,
+      "pd_damping": 7.0,
+      "armature": 0.063828,
+      "viscous": 0.4,
+      "coulomb": 0.338,
+      "passive": 0.05
+    },
+    "right_ankle_pitch_joint": {
+      "stiffness": 60.0,
+      "pd_damping": 4.3,
+      "armature": 0.17428608,
+      "viscous": 0.6868,
+      "coulomb": 0.5427,
+      "passive": 0.05
+    },
+    "right_ankle_roll_joint": {
+      "stiffness": 45.0,
+      "pd_damping": 2.3,
+      "armature": 0.0648,
+      "viscous": 0.4303,
+      "coulomb": 0.37155,
+      "passive": 0.05
+    }
+  },
+  "delivery": {
+    "type": "first_order_pd_lpf_v1",
+    "enabled": true,
+    "tau_s": 0.002,
+    "joint_names": [
+      "left_ankle_pitch_joint",
+      "left_ankle_roll_joint",
+      "right_ankle_pitch_joint",
+      "right_ankle_roll_joint"
+    ],
+    "parallel_motor_torque_limit_nm": 70.0
+  },
+  "smooth_vel": 0.05
+}

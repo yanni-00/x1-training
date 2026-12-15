@@ -1,4 +1,5 @@
 import random
+from actuation import LegDrive
 from physics import *
 from networks import *
 
@@ -55,6 +56,8 @@ class Plant:
         lim=np.array([[float(u.find("./joint[@name='"+n+"']/limit").get(key)) for key in ('lower','upper','velocity','effort')] for n in names])
         self.limits=torch.tensor(lim[:,:3].T,dtype=torch.float,device=device)
         self.max_torque=lim[:,3]
+        cpu_ws=self.ws if str(device)=='cpu' else load_ankle_workspace(device='cpu')
+        self.drive=LegDrive(profile,names,cpu_ws,self.m.opt.timestep)
         self.dev=device
         self.schedules=schedule()
         self.anchors={(r['id'],int(r['center'])):r for r in read('reference_audit/'+('contrast_' if train.startswith('contrast') else '')+'anchors.csv')}
@@ -62,6 +65,7 @@ class Plant:
     def reset(self,x):
         m,d=self.m,self.d
         mj.mj_resetData(m,d)
+        self.drive.filtered.fill(0.)
         p,R,v,w,q,dq=split(x)
         d.qpos[:3]=p.numpy()
         mj.mju_mat2Quat(d.qpos[3:7],R.numpy().astype(float).flatten())
@@ -91,7 +95,7 @@ class Plant:
         forbidden=False
         for _ in range(self.opt['substeps']):
             tau=self.kp*(target-d.qpos[self.i])-self.kd*d.qvel[self.j]
-            d.qfrc_applied[self.j]=tau.clip(-self.max_torque,self.max_torque)
+            d.qfrc_applied[self.j]=self.drive.torque(d.qpos[self.i],d.qvel[self.j],tau,self.max_torque)
             mj.mj_step(self.m,d)
             forbidden |= any(0 in c.geom and max(c.geom) not in self.feet for c in d.contact)
         if any(w.number for w in d.warning) or not np.isfinite(d.qpos).all():raise FloatingPointError('MuJoCo warning or invalid pose')

@@ -18,6 +18,11 @@ from humanoid.f1_ankle_limit import load_ankle_workspace
 cfg=json.loads((B/'design_audit/design_freeze.json').read_text(encoding='utf8'))
 rows=cfg['assets']['by_name']
 names=[r['joint'] for r in rows]
+profile=json.loads((D/'identified.json').read_text(encoding='utf8'))
+for row in rows:
+    leg=profile['legs'].get(row['joint'])
+    if leg:
+        row.update(kp_trial=leg['stiffness'],kd_trial=leg['pd_damping'])
 def fmt(a):return ' '.join(map(str,a))
 def pose(node):
     p,R=origin(node.find('origin'))
@@ -75,7 +80,13 @@ def model(path):
     ids=np.array([m.joint(n).id for n in names])
     q,v=m.jnt_qposadr[ids],m.jnt_dofadr[ids]
     for idx,r in zip(v,rows):
-        m.dof_damping[idx]=r['candidate_B'] if r['candidate_B'] is not None else float(r['urdf_damping'])
+        leg=profile['legs'].get(r['joint'])
+        if leg:
+            # LegDrive subtracts the complete passive torque after motor clipping.
+            m.dof_damping[idx]=m.dof_frictionloss[idx]=0.
+            m.dof_armature[idx]=leg['armature']
+            continue
+        m.dof_damping[idx]=float(r['urdf_damping'])
         m.dof_frictionloss[idx]=r['candidate_Fc'] or 0
         # Rotor-inertia placeholder: explicit PD with zero armature self-excites
         # (ankle roll |dq| up to 202 rad/s, see TASK_20261214_646); 0.01 removes it.
