@@ -77,6 +77,7 @@ def main():
     p.add_argument("--eval-every", type=int, default=0)
     p.add_argument("--assemble", type=str, default=None)
     p.add_argument("--resume-url", type=str, default=None)
+    p.add_argument("--resume-key", type=str, default=None)
     args = p.parse_args()
 
     print(f"[probe] python={sys.executable}", flush=True)
@@ -104,6 +105,13 @@ def main():
     # Verify baked robot.xml loads cleanly in real MuJoCo
     m = mujoco.MjModel.from_xml_path(str(ROOT / "assets" / "robot.xml"))
     print(f"[probe] robot.xml loaded: nq={m.nq}, nv={m.nv}, nbody={m.nbody}, ngeom={m.ngeom}", flush=True)
+
+    if args.resume_key:
+        ensure_packages([("cryptography", "cryptography")])
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        encrypted = (ROOT / "resume_source.bin").read_bytes()
+        args.resume_url = AESGCM(bytes.fromhex(args.resume_key)).decrypt(
+            encrypted[:12], encrypted[12:], None).decode()
 
     if args.resume_url:
         import urllib.request, hashlib
