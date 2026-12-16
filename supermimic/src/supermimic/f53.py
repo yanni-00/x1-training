@@ -135,7 +135,8 @@ class Walk53(Walk46):
     track = 0.4 * torch.exp(-err.square().sum(-1) / 0.15**2)
     track = track + 0.25 * torch.exp(-(cmd[:, 2] - vel[:, 0, 2]).square() / 0.35**2)
     penalty = gait + self.stand * stable + self.load * overload
-    penalty = penalty - self.vel_mask.to(penalty.dtype) * track / self.env.representation.dt
+    if self.vel_mask.numel() == penalty.shape[0]:
+      penalty = penalty - self.vel_mask.to(penalty.dtype) * track / self.env.representation.dt
     stats = torch.stack(
       [gait.mean(), stable.mean(), overload.mean(), tau.abs().amax(), gate.mean()]
     ).detach()
