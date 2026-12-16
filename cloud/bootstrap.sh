@@ -86,8 +86,12 @@ fi
 install_torch() {
   local idx="$1"
   local pkg="${2:-torch}"
-  say "trying $pkg from $idx"
-  retry 3 uv pip install --python "$VENV" --force-reinstall "$pkg" --index-url "$idx" || return 1
+  say "trying $pkg from ${idx:-direct-url}"
+  if [ -n "$idx" ]; then
+    retry 3 uv pip install --python "$VENV" --force-reinstall "$pkg" --index-url "$idx" || return 1
+  else
+    retry 3 uv pip install --python "$VENV" --force-reinstall "$pkg" || return 1
+  fi
   "$VENV/bin/python" - <<'PY'
 import torch
 ver = tuple(int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
@@ -97,10 +101,11 @@ assert ver >= (2, 6), f"torch too old: {torch.__version__}"
 assert ok, "torch.cuda.is_available() is False on this driver"
 PY
 }
+CU124_WHL="https://download.pytorch.org/whl/cu124/torch-2.6.0%2Bcu124-cp313-cp313-linux_x86_64.whl"
 case "$BACKEND" in
-  --cu124) CANDIDATES=("https://download.pytorch.org/whl/cu124|torch==2.6.0+cu124") ;;
-  --cu126) CANDIDATES=("https://download.pytorch.org/whl/cu126|torch" "https://download.pytorch.org/whl/cu124|torch==2.6.0+cu124" "https://download.pytorch.org/whl/cu128|torch") ;;
-  --cu128) CANDIDATES=("https://download.pytorch.org/whl/cu128|torch" "https://download.pytorch.org/whl/cu126|torch" "https://download.pytorch.org/whl/cu124|torch==2.6.0+cu124") ;;
+  --cu124) CANDIDATES=("|$CU124_WHL" "https://download.pytorch.org/whl/cu124|torch==2.6.0") ;;
+  --cu126) CANDIDATES=("https://download.pytorch.org/whl/cu126|torch" "|$CU124_WHL" "https://download.pytorch.org/whl/cu128|torch") ;;
+  --cu128) CANDIDATES=("https://download.pytorch.org/whl/cu128|torch" "https://download.pytorch.org/whl/cu126|torch" "|$CU124_WHL") ;;
   --cpu)   CANDIDATES=("https://download.pytorch.org/whl/cpu|torch") ;;
   *) echo "[FATAL] unknown backend $BACKEND"; exit 2 ;;
 esac
@@ -109,13 +114,13 @@ for ENTRY in "${CANDIDATES[@]}"; do
   IDX="${ENTRY%%|*}"
   PKG="${ENTRY#*|}"
   if install_torch "$IDX" "$PKG"; then TORCH_OK=1; break; fi
-  say "torch install ($PKG) from $IDX failed, trying next"
+  say "torch install ($PKG) failed, trying next"
 done
 [ "$TORCH_OK" = "1" ] || { echo "[FATAL] no torch wheel worked"; exit 3; }
 
-TORCH_PIN="$("$VENV/bin/python" -c 'import torch; print("torch==" + torch.__version__)')"
-echo "$TORCH_PIN" > /tmp/supermimic-torch-constraint.txt
-say "pinned $TORCH_PIN in /tmp/supermimic-torch-constraint.txt"
+TORCH_BASE="$("$VENV/bin/python" -c 'import torch; print("torch==" + torch.__version__.split("+")[0])')"
+echo "$TORCH_BASE" > /tmp/supermimic-torch-constraint.txt
+say "pinned $TORCH_BASE in /tmp/supermimic-torch-constraint.txt"
 
 say "=== 4. mjlab + supermimic (editable; keep verified torch) ==="
 retry 4 uv pip install --python "$VENV" --no-upgrade \
