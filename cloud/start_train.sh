@@ -21,6 +21,8 @@ ACTOR_OBS="proprio"
 HISTORY_LENGTH=5
 RUN_NAME="exp002_f1_slow_v0"
 SMOKE_MODE=0
+V1_MODE=0
+MOTION_SET=0
 
 export WANDB_MODE="${WANDB_MODE:-offline}"
 export PYTHONUNBUFFERED=1
@@ -35,12 +37,22 @@ while [ $# -gt 0 ]; do
     --task)           TASK="$2"; shift 2 ;;
     --num-envs)       NUM_ENVS="$2"; shift 2 ;;
     --iters)          ITERS="$2"; shift 2 ;;
-    --motion-file)    MOTION="$2"; shift 2 ;;
+    --motion-file)    MOTION="$2"; MOTION_SET=1; shift 2 ;;
+    --v1)             V1_MODE=1; shift ;;
     --save-interval)  SAVE_INTERVAL="$2"; shift 2 ;;
     --run-name)       RUN_NAME="$2"; shift 2 ;;
     *)                EXTRA_ARGS+=("$1"); shift ;;
   esac
 done
+
+# V1: mirror-augmented dataset + steady-label overrides + f53 stand-start slot.
+if [ "$V1_MODE" = "1" ]; then
+  if [ "$MOTION_SET" = "0" ]; then
+    MOTION="$ROOT/datasets/f1_slow_walk_v1_mirror/packed"
+  fi
+  export SM_LABEL_OVERRIDE_DIR="$MOTION"
+  EXTRA_ARGS+=(--runner.f53-group V1)
+fi
 
 mkdir -p "$(dirname "$LOG")"
 exec > >(tee -a "$LOG") 2>&1

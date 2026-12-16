@@ -68,6 +68,12 @@ class WorldModelEnv:
     self._push_prob = float(imagination_push_prob)
     self._push_lin_vel = float(imagination_push_lin_vel)
     self._push_ang_vel = float(imagination_push_ang_vel)
+    # Stand-start "ice-breaking" sub-slot (V1). When set by the f53 hook these
+    # envs hold a random velocity goal from a standing start, ignore the motion
+    # FK reward and latent BC, and score a pure velocity-tracking reward.
+    self.stand_mask: torch.Tensor | None = None
+    self._stand_cmd: torch.Tensor | None = None
+    self._stand_cfg: tuple[tuple[float, float], tuple[float, float]] | None = None
     # 仅 gencoord 的 rep_state 布局为 [z(1), g_b(3), v_b(3), w_b(3), qj(N), vj(N)]
     self._use_imagination_push = (
       self._push_prob > 0.0
@@ -92,6 +98,68 @@ class WorldModelEnv:
     self._termination_softness = termination_softness
     self._anchor_pos_threshold = terms["anchor_pos"].params["threshold"]
     self._anchor_ori_threshold = terms["anchor_ori"].params["threshold"]
+
+  def set_stand_slot(
+    self,
+    mask: torch.Tensor,
+    vx_range: tuple[float, float] = (0.10, 0.42),
+    wz_range: tuple[float, float] = (-0.8, 0.8),
+  ) -> None:
+    """Mark ``mask`` envs as the stand-start sub-slot (random goal from stand)."""
+    self.stand_mask = mask.bool().to(mask.device)
+    self._stand_cfg = (tuple(vx_range), tuple(wz_range))
+
+  def _sample_stand_cmd(self, B: int, dev, dtype, cmd0: torch.Tensor) -> torch.Tensor:
+    cfg = self._stand_cfg
+    assert cfg is not None and self.stand_mask is not None
+    u = torch.rand((B, 2), device=dev, dtype=dtype)
+    vx = cfg[0][0] + (cfg[0][1] - cfg[0][0]) * u[:, 0]
+    wz = cfg[1][0] + (cfg[1][1] - cfg[1][0]) * u[:, 1]
+    # A quarter of the sub-slot pivots in place (vx=0) to also cover zero-speed turns.
+    pivot = torch.rand(B, device=dev) < 0.25
+    vx = torch.where(pivot, torch.zeros_like(vx), vx)
+    cmd = torch.stack([vx, torch.zeros_like(vx), wz], dim=-1)
+    return torch.where(self.stand_mask[:, None], cmd, cmd0)
+
+  def _apply_stand_goal(self) -> None:
+    if self.stand_mask is None or self._stand_cmd is None:
+      return
+    vg = self._task_goal_obs["velocity"]
+    self._task_goal_obs["velocity"] = torch.where(
+      self.stand_mask[:, None], self._stand_cmd, vg
+    )
+
+  def _stand_reward(
+    self,
+    rep_state: torch.Tensor,
+    aux_state: torch.Tensor,
+    action: torch.Tensor,
+    last_action: torch.Tensor,
+    exec_action: torch.Tensor,
+  ) -> torch.Tensor:
+    """Velocity tracking for a standing start; no motion-FK term, no BC."""
+    cmd = self._stand_cmd
+    assert cmd is not None
+    v_b, w_b = rep_state[..., 4:7], rep_state[..., 7:10]
+    err_x = v_b[:, 0] - cmd[:, 0]
+    err_y = v_b[:, 1] - cmd[:, 1]
+    err_w = w_b[:, 2] - cmd[:, 2]
+    r = 2.5 * torch.exp(-(err_x.square() + err_y.square()) / 0.15**2)
+    r = r + 0.25 * torch.exp(-err_w.square() / 0.35**2)
+    # Upright + reference height (anchor body) shapers.
+    w, x, y, z = aux_state[:, 3], aux_state[:, 4], aux_state[:, 5], aux_state[:, 6]
+    gravity_z = 1.0 - 2.0 * (x.square() + y.square())
+    r = r - 1.5 * (1.0 - gravity_z).square()
+    h = aux_state[:, 2]
+    h_ref = self._ref_body_state[0][:, self._anchor_index, 2]
+    r = r - 2.0 * (h - h_ref).square()
+    r = r - 0.03 * (action - last_action).square().mean(-1)
+    if hasattr(self.f45, "gait_only"):
+      bodies = self.representation.world_frame_bodies(aux_state, rep_state)
+      r = r - self.representation.dt * self.f45.gait_only(
+        self.motion_times, bodies, self._ref_body_state
+      )
+    return r
 
   def reset(self, batch: TensorDict) -> TensorDict:
     """Reset state, goals and sensor history to ``batch``."""
@@ -132,6 +200,11 @@ class WorldModelEnv:
     self.sim_ctx = batch["sim_ctx"]
     self.motion_times = batch["motion_time"]
     self._update_goal()
+    if self.stand_mask is not None:
+      self._stand_cmd = self._sample_stand_cmd(
+        B, dev, dtype, self._task_goal_obs["velocity"]
+      )
+      self._apply_stand_goal()
     if self.history_length > 1:
       self._past_sensors = self._warmstart_past_sensors(batch)
     self._latest_sensor = self._synth_sensor()
@@ -190,6 +263,11 @@ class WorldModelEnv:
         self._ref_body_state, before, self.joint_state, exec_actions, self.sim_ctx,
       )
       rewards = rewards - self.representation.dt * penalty
+    if self.stand_mask is not None and self._stand_cmd is not None:
+      stand_rewards = self._stand_reward(
+        self.rep_state, self.aux_state, actions, self.last_actions, exec_actions
+      )
+      rewards = torch.where(self.stand_mask, stand_rewards, rewards)
     self.last_actions = actions
 
     self._compute_commands()
@@ -268,6 +346,7 @@ class WorldModelEnv:
       self._task_goal_obs[ts.name] = ts.extract_training_goal(
         self.motion, self.motion_times, self.aux_state
       )
+    self._apply_stand_goal()
 
   def _warmstart_past_sensors(self, batch: TensorDict) -> torch.Tensor:
     """Noise the sampled predecessor window; clamp-padded slots (before the

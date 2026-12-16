@@ -144,6 +144,10 @@ class MultiEncoderAE(nn.Module):
     # encoder against the anchor encoder on the same state.
     self._anchor = self._task_names[0]
     self._aux_loss = torch.zeros(0)
+    # Optional per-env multiplier for the latent-BC aux loss. Zero disables BC
+    # for the stand-start sub-slot envs, whose velocity goal is random rather
+    # than motion-derived.
+    self._aux_mask: torch.Tensor | None = None
 
     self.obs_normalizer = _CudaGraphNormalization(obs_dim)
     self.goal_normalizers = nn.ModuleDict(
@@ -228,6 +232,8 @@ class MultiEncoderAE(nn.Module):
       with torch.no_grad():
         z_anchor = torch.tanh(self.encoders[anchor](anchor_goal_d[lo:hi]))
       out[lo:hi] = self.latent_bc_weight * ((z - z_anchor) ** 2).mean(dim=-1)
+    if self._aux_mask is not None:
+      out = out * self._aux_mask.to(out.dtype)
     return out
 
   def auxiliary_loss(self) -> torch.Tensor:

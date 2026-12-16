@@ -70,6 +70,8 @@ class SuperMimicRunnerCfg:
   f52_parent: str = ""
   f52_parent_step: int = 0
   f52_seed: int = 17
+  f53_group: str = ""
+  f53_seed: int = 17
   wandb_project: str = "supermimic"
   run_name: str | None = None
   wandb_run_path: str | None = None
@@ -299,7 +301,9 @@ class SuperMimicRunner:
   def _init_common(self) -> None:
     wm = build_world_model(self.cfg, self.env, self.device)
     self._wm = wm
-    if self.cfg.f45_group:
+    if self.cfg.f53_group:
+      pass  # V1 trains the world model from scratch; nothing to load.
+    elif self.cfg.f45_group:
       from supermimic.f45 import load_world
       load_world(wm, self.cfg.f45_parent)
     elif self.cfg.f46_group:
@@ -556,7 +560,10 @@ class SuperMimicRunner:
   def _init_policy(self) -> None:
     actor = build_actor(self.cfg, self._wm, self.device)
     self.f45 = None
-    if self.cfg.f45_group:
+    if self.cfg.f53_group:
+      from supermimic.f53 import Walk53
+      self.f45 = Walk53(self, actor)
+    elif self.cfg.f45_group:
       from supermimic.f45 import Walk45, load_actor
       load_actor(actor, self.cfg.f45_parent)
       self.f45 = Walk45(self, actor)
@@ -626,6 +633,8 @@ class SuperMimicRunner:
       imagination_push_ang_vel=self.cfg.imagination_push_ang_vel,
     )
     self.wm_env.f45 = self.f45
+    if self.cfg.f53_group and self.f45 is not None:
+      self.wm_env.set_stand_slot(self.f45.stand_mask)
     _torch_ver = tuple(int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
     _use_compile = torch.cuda.is_available() and (
       _torch_ver >= (2, 9) or os.environ.get("SM_ENABLE_COMPILE") == "1"

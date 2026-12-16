@@ -12,8 +12,10 @@ from __future__ import annotations
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+import numpy as np
 import torch
 from mjlab.utils.lab_api.math import quat_apply_inverse
 from tensordict import TensorDict
@@ -129,6 +131,18 @@ def make_velocity_task(
   )
   noise_half = torch.tensor(command_noise, device=device)
 
+  # V1: optional steady-state label overrides for start/stop clips (sidecar
+  # produced by tools/build_v1_dataset.py). Only labels change; the inference
+  # interface and the centered window for cruise frames stay untouched.
+  label_override: torch.Tensor | None = None
+  label_mask: torch.Tensor | None = None
+  override_dir = os.environ.get("SM_LABEL_OVERRIDE_DIR", "")
+  if override_dir:
+    ov = np.load(Path(override_dir) / "velocity_label_override.npy")
+    mk = np.load(Path(override_dir) / "velocity_label_mask.npy")
+    label_override = torch.tensor(ov, device=device, dtype=torch.float32)
+    label_mask = torch.tensor(mk.astype(bool), device=device)
+
   def _clamp(cmd):
     return torch.clamp(cmd, lo.to(cmd.device), hi.to(cmd.device))
 
@@ -162,7 +176,10 @@ def make_velocity_task(
     w_b = quat_apply_inverse(
       quat, _centered_mean(motion.root_ang_vel_w, times, motion.motion_ends)
     )
-    return torch.stack([v_b[:, 0], v_b[:, 1], w_b[:, 2]], dim=-1)
+    cmd = torch.stack([v_b[:, 0], v_b[:, 1], w_b[:, 2]], dim=-1)
+    if label_override is not None:
+      cmd = torch.where(label_mask[times, None], label_override[times], cmd)
+    return cmd
 
   def extract(motion, motion_times, aux_state):
     cmd = _body_frame_cmd(motion, motion_times, aux_state[:, 3:7])
