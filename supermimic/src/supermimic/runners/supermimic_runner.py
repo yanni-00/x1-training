@@ -828,12 +828,20 @@ class SuperMimicRunner:
         )
 
         start_wm_time = time.time()
+        if step <= 10:
+          print(f"[TRACE] step={step} wm.update start", flush=True)
         wm_logs = self.world_model_learner.update(data)
         wm_learn_time += time.time() - start_wm_time
+        if step <= 10:
+          print(f"[TRACE] step={step} wm.update done ({time.time() - start_wm_time:.2f}s)", flush=True)
 
         start_policy_time = time.time()
+        if step <= 10:
+          print(f"[TRACE] step={step} policy.update start", flush=True)
         policy_logs = self.policy_learner.update(starts)
         policy_learn_time += time.time() - start_policy_time
+        if step <= 10:
+          print(f"[TRACE] step={step} policy.update done ({time.time() - start_policy_time:.2f}s)", flush=True)
 
         loss_dict.update(wm_logs)
         loss_dict.update(policy_logs)
@@ -896,7 +904,9 @@ class SuperMimicRunner:
         if (
           self._representation.actor_obs_mode == "proprio"
           and self.motion.time_step_total <= 15_000
+          and save_step > 0
         ):
+          print(f"[TRACE] save_step={save_step} export_onnx start", flush=True)
           checkpoint_files += export_actor_as_onnx(
             actor=self.policy_learner.actor,
             env=self.env.unwrapped,
@@ -904,6 +914,7 @@ class SuperMimicRunner:
             run_name=wandb.run.name,
             term_widths=self._representation.proprio_term_widths(self._num_actions),
           )
+          print(f"[TRACE] save_step={save_step} export_onnx done", flush=True)
         upload = uploader.submit(log_model_artifact, checkpoint_files)
 
     uploader.shutdown()
