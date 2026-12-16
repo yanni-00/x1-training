@@ -76,20 +76,30 @@ uv venv --python 3.13 --python-preference only-managed "$VENV"
 source "$VENV/bin/activate"
 python -c "import sys; print('python', sys.version.split()[0], sys.executable)"
 
-say "=== 3. torch (>=2.14 required by mjlab) ==="
+say "=== 3. torch (auto-match host CUDA driver; >=2.6) ==="
+DRIVER_MAJOR="$(nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -1 | cut -d. -f1)"
+say "host driver_major=${DRIVER_MAJOR:-unknown}, requested backend=$BACKEND"
+if [ "$BACKEND" = "--cu126" ] && [ -n "$DRIVER_MAJOR" ] && [ "$DRIVER_MAJOR" -lt 560 ]; then
+  say "driver $DRIVER_MAJOR < 560 (CUDA < 12.6) -> auto-selecting --cu124"
+  BACKEND="--cu124"
+fi
 install_torch() {
   local idx="$1"
   say "trying torch from $idx"
-  retry 3 uv pip install --python "$VENV" torch --index-url "$idx" || return 1
+  retry 3 uv pip install --python "$VENV" --force-reinstall torch --index-url "$idx" || return 1
   "$VENV/bin/python" - <<'PY'
 import torch
-print("torch", torch.__version__, "cuda_available", torch.cuda.is_available(), flush=True)
-assert torch.__version__ >= "2.14", "torch too old for mjlab"
+ver = tuple(int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
+ok = torch.cuda.is_available()
+print("torch", torch.__version__, "cuda_available", ok, flush=True)
+assert ver >= (2, 6), f"torch too old: {torch.__version__}"
+assert ok, "torch.cuda.is_available() is False on this driver"
 PY
 }
 case "$BACKEND" in
-  --cu126) CANDIDATES=("https://download.pytorch.org/whl/cu126" "https://download.pytorch.org/whl/cu128") ;;
-  --cu128) CANDIDATES=("https://download.pytorch.org/whl/cu128" "https://download.pytorch.org/whl/cu126") ;;
+  --cu124) CANDIDATES=("https://download.pytorch.org/whl/cu124") ;;
+  --cu126) CANDIDATES=("https://download.pytorch.org/whl/cu126" "https://download.pytorch.org/whl/cu124" "https://download.pytorch.org/whl/cu128") ;;
+  --cu128) CANDIDATES=("https://download.pytorch.org/whl/cu128" "https://download.pytorch.org/whl/cu126" "https://download.pytorch.org/whl/cu124") ;;
   --cpu)   CANDIDATES=("https://download.pytorch.org/whl/cpu") ;;
   *) echo "[FATAL] unknown backend $BACKEND"; exit 2 ;;
 esac
@@ -100,8 +110,8 @@ for IDX in "${CANDIDATES[@]}"; do
 done
 [ "$TORCH_OK" = "1" ] || { echo "[FATAL] no torch wheel worked"; exit 3; }
 
-say "=== 4. mjlab + supermimic (editable; nvidia index for mujoco-warp) ==="
-retry 4 uv pip install --python "$VENV" \
+say "=== 4. mjlab + supermimic (editable; keep verified torch) ==="
+retry 4 uv pip install --python "$VENV" --no-upgrade \
   --extra-index-url https://pypi.nvidia.com \
   -e "$ROOT/mjlab_research" \
   -e "$ROOT/supermimic"

@@ -3,11 +3,89 @@
 from __future__ import annotations
 
 import functools
+import math
 from collections.abc import Callable, Iterable, Sequence
 
 import torch
 import torch.nn as nn
 from tensordict import TensorDict
+
+
+def _zeropower_via_newtonschulz5(g: torch.Tensor, steps: int = 5) -> torch.Tensor:
+  """Newton-Schulz iteration to approximate orthogonalization (CUDA-Graph safe)."""
+  a, b, c = 3.4445, -4.7750, 2.0315
+  x = g.bfloat16()
+  transposed = x.size(-2) > x.size(-1)
+  if transposed:
+    x = x.mT
+  x = x / (x.norm(dim=(-2, -1), keepdim=True) + 1e-7)
+  for _ in range(steps):
+    ax = x @ x.mT
+    bx = b * ax + c * (ax @ ax)
+    x = a * x + bx @ x
+  if transposed:
+    x = x.mT
+  return x.to(g.dtype)
+
+
+class _CompatMuon(torch.optim.Optimizer):
+  """Pure-PyTorch Muon fallback for PyTorch < 2.9 (e.g. torch 2.6 + cu124)."""
+
+  def __init__(
+    self,
+    params: Iterable[torch.Tensor],
+    lr: float = 1e-3,
+    momentum: float = 0.95,
+    nesterov: bool = True,
+    ns_steps: int = 5,
+    weight_decay: float = 0.0,
+    adjust_lr_fn: str = "match_rms_adamw",
+  ) -> None:
+    defaults = dict(
+      lr=lr,
+      momentum=momentum,
+      nesterov=nesterov,
+      ns_steps=ns_steps,
+      weight_decay=weight_decay,
+      adjust_lr_fn=adjust_lr_fn,
+    )
+    super().__init__(params, defaults)
+
+  @torch.no_grad()
+  def step(self, closure=None):
+    loss = None
+    if closure is not None:
+      with torch.enable_grad():
+        loss = closure()
+    for group in self.param_groups:
+      lr = group["lr"]
+      momentum = group["momentum"]
+      nesterov = group["nesterov"]
+      ns_steps = group["ns_steps"]
+      wd = group["weight_decay"]
+      adjust = group["adjust_lr_fn"]
+      for p in group["params"]:
+        if p.grad is None:
+          continue
+        g = p.grad
+        state = self.state[p]
+        if "momentum_buffer" not in state:
+          state["momentum_buffer"] = torch.zeros_like(g)
+        buf = state["momentum_buffer"]
+        buf.lerp_(g, 1.0 - momentum)
+        update = g.lerp(buf, momentum) if nesterov else buf
+        if update.ndim >= 2:
+          update = _zeropower_via_newtonschulz5(update, steps=ns_steps)
+          if adjust == "match_rms_adamw":
+            scale = 0.2 * math.sqrt(max(update.size(-2), update.size(-1)))
+          else:
+            scale = max(1.0, update.size(-2) / update.size(-1)) ** 0.5
+        else:
+          scale = 1.0
+        if wd != 0.0:
+          p.mul_(1.0 - lr * wd)
+        p.add_(update, alpha=-lr * scale)
+    return loss
 
 
 def build_optimizers(
@@ -33,7 +111,8 @@ def build_optimizers(
   )
   if not hidden:
     return [adam]
-  return [adam, torch.optim.Muon(hidden, lr=lr, adjust_lr_fn="match_rms_adamw")]
+  muon_cls = getattr(torch.optim, "Muon", _CompatMuon)
+  return [adam, muon_cls(hidden, lr=lr, adjust_lr_fn="match_rms_adamw")]
 
 
 def _optimize_step(

@@ -33,7 +33,7 @@ dependencies = [
   "prettytable",
   "tqdm",
   "tyro>=1.0.1",
-  "torch>=2.14.0",
+  "torch>=2.6.0",
   "torchrunx>=0.3.4",
   "warp-lang>=1.15.0",
   "mujoco-warp~=4.0.1",
@@ -90,9 +90,10 @@ docs = [
 ]
 
 [project.optional-dependencies]
-cu130 = ["torch>=2.14.0"]
-cu126 = ["torch>=2.14.0"]
-cpu = ["torch>=2.14.0"]
+cu130 = ["torch>=2.6.0"]
+cu126 = ["torch>=2.6.0"]
+cu124 = ["torch>=2.6.0"]
+cpu = ["torch>=2.6.0"]
 
 [tool.uv]
 conflicts = [
