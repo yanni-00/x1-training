@@ -626,9 +626,15 @@ class SuperMimicRunner:
       imagination_push_ang_vel=self.cfg.imagination_push_ang_vel,
     )
     self.wm_env.f45 = self.f45
-    if torch.cuda.is_available():
+    _torch_ver = tuple(int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
+    _use_compile = torch.cuda.is_available() and (
+      _torch_ver >= (2, 9) or os.environ.get("SM_ENABLE_COMPILE") == "1"
+    )
+    if _use_compile:
       self.wm_env.step = torch.compile(self.wm_env.step)
       self.wm_env.reset = torch.compile(self.wm_env.reset)
+    else:
+      print(f"[INFO] skipping torch.compile on torch {torch.__version__} (CUDAGraph remains active)", flush=True)
 
     self._configure_reset_sampling()
 

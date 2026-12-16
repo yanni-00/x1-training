@@ -67,9 +67,19 @@ class WorldModelLearner:
       for name, attr in representation.LOSS_WEIGHT_CONFIG.items()
     }
 
-    self._compiled_rollout = torch.compile(self._rollout)
-    self._compiled_compute_losses = torch.compile(self._compute_losses)
-    self._compiled_represent = torch.compile(self.representation.represent)
+    _torch_ver = tuple(int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
+    _use_compile = torch.cuda.is_available() and (
+      _torch_ver >= (2, 9) or os.environ.get("SM_ENABLE_COMPILE") == "1"
+    )
+    self._compiled_rollout = torch.compile(self._rollout) if _use_compile else self._rollout
+    self._compiled_compute_losses = (
+      torch.compile(self._compute_losses) if _use_compile else self._compute_losses
+    )
+    self._compiled_represent = (
+      torch.compile(self.representation.represent)
+      if _use_compile
+      else self.representation.represent
+    )
     self._captured_update = CapturedUpdate(
       self._update_from,
       lambda: graph_state([dynamics, representation], self.optimizers),

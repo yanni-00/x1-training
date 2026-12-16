@@ -1,3 +1,4 @@
+import os
 """Policy learners using a differentiable world model."""
 
 from __future__ import annotations
@@ -92,8 +93,12 @@ class BpttPolicyLearner:
       self.actor_optimizers = build_optimizers(
         [self.actor], actor_lr, betas=(0.9, self.cfg.beta2), device=device
       )
+    _torch_ver = tuple(int(x) for x in torch.__version__.split("+")[0].split(".")[:2])
+    _use_compile = torch.device(device).type == "cuda" and (
+      _torch_ver >= (2, 9) or os.environ.get("SM_ENABLE_COMPILE") == "1"
+    )
     self._rollout_actor = (
-      torch.compile(self.actor) if torch.device(device).type == "cuda" else self.actor
+      torch.compile(self.actor) if _use_compile else self.actor
     )
     self._captured_update = CapturedUpdate(self._update_from, self._graph_state)
 
