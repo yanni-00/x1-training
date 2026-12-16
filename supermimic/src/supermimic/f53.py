@@ -47,6 +47,7 @@ class Walk53(Walk46):
 
   def __init__(self, runner, actor) -> None:
     super().__init__(runner, actor)
+    self.runner = runner
     self.env = runner.env.unwrapped
     B = runner.env.num_envs
     names = getattr(actor, "_task_names")
@@ -63,7 +64,7 @@ class Walk53(Walk46):
     actor._aux_mask = (~mask).float().to(runner.env.device)
 
   def _cmd(self) -> torch.Tensor:
-    return self.env._task_goal_obs["velocity"]
+    return self.runner.wm_env._task_goal_obs["velocity"]
 
   def gait_only(self, frames, body, reference):
     """Clearance/drag G with the low-speed gate forced on (stand-start envs)."""
