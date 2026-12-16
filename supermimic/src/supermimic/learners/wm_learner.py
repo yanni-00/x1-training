@@ -1,6 +1,7 @@
 """World model learner (supervised training)."""
 
 from __future__ import annotations
+import os
 
 from collections.abc import Iterable
 from dataclasses import dataclass
