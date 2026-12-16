@@ -232,7 +232,7 @@ class MultiEncoderAE(nn.Module):
       with torch.no_grad():
         z_anchor = torch.tanh(self.encoders[anchor](anchor_goal_d[lo:hi]))
       out[lo:hi] = self.latent_bc_weight * ((z - z_anchor) ** 2).mean(dim=-1)
-    if self._aux_mask is not None:
+    if self._aux_mask is not None and self._aux_mask.numel() == out.numel():
       out = out * self._aux_mask.to(out.dtype)
     return out
 
