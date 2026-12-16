@@ -125,6 +125,10 @@ class WorldModelEnv:
     if self.stand_mask is None or self._stand_cmd is None:
       return
     vg = self._task_goal_obs["velocity"]
+    # Policy-update rollouts sample a different batch size; the stand sub-slot
+    # only exists in the real env batch.
+    if vg.shape[0] != self.stand_mask.numel():
+      return
     self._task_goal_obs["velocity"] = torch.where(
       self.stand_mask[:, None], self._stand_cmd, vg
     )
@@ -200,7 +204,7 @@ class WorldModelEnv:
     self.sim_ctx = batch["sim_ctx"]
     self.motion_times = batch["motion_time"]
     self._update_goal()
-    if self.stand_mask is not None:
+    if self.stand_mask is not None and B == self.stand_mask.numel():
       self._stand_cmd = self._sample_stand_cmd(
         B, dev, dtype, self._task_goal_obs["velocity"]
       )
@@ -263,7 +267,12 @@ class WorldModelEnv:
         self._ref_body_state, before, self.joint_state, exec_actions, self.sim_ctx,
       )
       rewards = rewards - self.representation.dt * penalty
-    if self.stand_mask is not None and self._stand_cmd is not None:
+    if (
+      self.stand_mask is not None
+      and self._stand_cmd is not None
+      and rewards.shape[0] == self.stand_mask.numel()
+      and self._stand_cmd.shape[0] == self.stand_mask.numel()
+    ):
       stand_rewards = self._stand_reward(
         self.rep_state, self.aux_state, actions, self.last_actions, exec_actions
       )
